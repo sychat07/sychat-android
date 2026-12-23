@@ -110,6 +110,13 @@ public class MainActivity extends Activity {
             api("POST", "/rest/v1/contacts", new JSONObject().put("contact_id", friend));
             return null;
         }, x -> showContacts()));
+        LinearLayout shortcuts = row(p);
+        Button groups = button(shortcuts, "Groupes", DARK);
+        Button notices = button(shortcuts, "Notifications", DARK);
+        groups.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1));
+        notices.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1));
+        groups.setOnClickListener(v -> showGroups());
+        notices.setOnClickListener(v -> showNotifications());
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -186,6 +193,11 @@ public class MainActivity extends Activity {
             if (n.length() < 3 || n.length() > 20) { toast("Pseudo : 3 à 20 caractères"); return; }
             run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> toast("Pseudo changé"));
         });
+        EditText bio = field(p, "Bio (facultatif)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText avatarUrl = field(p, "Lien de photo de profil", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        EditText bannerUrl = field(p, "Lien de bannière", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        button(p, "Enregistrer le profil", ORANGE).setOnClickListener(v -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
+                new JSONObject().put("bio", bio.getText().toString().trim()).put("avatar_url", nullableUrl(avatarUrl.getText().toString())).put("banner_url", nullableUrl(bannerUrl.getText().toString()))), x -> toast("Profil enregistré")));
         EditText pin = field(p, "Code PIN (4 à 8 chiffres)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         button(p, "Activer le verrou", ORANGE).setOnClickListener(v -> {
             String n = pin.getText().toString();
@@ -277,6 +289,17 @@ public class MainActivity extends Activity {
         who.setTextSize(20);
         who.setTextColor(WHITE);
         head.addView(who);
+        TextView more = new TextView(this);
+        more.setText("⋮"); more.setTextSize(28); more.setTextColor(ORANGE);
+        head.addView(more);
+        more.setOnClickListener(v -> {
+            String[] actions = {"Masquer la conversation", "Bloquer cet utilisateur", "Signaler cet utilisateur"};
+            new AlertDialog.Builder(this).setTitle(friendName).setItems(actions, (d, which) -> {
+                if (which == 0) hideConversation(friend);
+                else if (which == 1) blockUser(friend, friendName);
+                else reportUser(friend, friendName);
+            }).show();
+        });
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -309,6 +332,103 @@ public class MainActivity extends Activity {
                 x -> { input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
         });
         poll.run();
+    }
+
+    private String nullableUrl(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.isEmpty()) return "";
+        if (!value.startsWith("https://")) throw new IllegalArgumentException("Utilise un lien HTTPS");
+        return value;
+    }
+
+    private void showGroups() {
+        LinearLayout p = page();
+        button(p, "← Retour", DARK).setOnClickListener(v -> showContacts());
+        label(p, "Tes groupes", 26, ORANGE);
+        button(p, "+ Créer un groupe", ORANGE).setOnClickListener(v -> {
+            EditText name = new EditText(this); name.setHint("Nom du groupe"); name.setTextColor(WHITE); name.setHintTextColor(0xFF888888);
+            new AlertDialog.Builder(this).setTitle("Nouveau groupe").setView(name)
+                .setNegativeButton("Annuler", null).setPositiveButton("Créer", (d, w) -> {
+                    String n = name.getText().toString().trim();
+                    if (n.length() < 2 || n.length() > 48) { toast("Le nom doit contenir 2 à 48 caractères"); return; }
+                    run(() -> {
+                        JSONArray made = new JSONArray(api("POST", "/rest/v1/sychat_groups?select=id", new JSONObject().put("name", n).put("created_by", me)));
+                        if (made.length() == 0) throw new Exception("Création impossible");
+                        String gid = made.getJSONObject(0).getString("id");
+                        api("POST", "/rest/v1/sychat_group_members", new JSONObject().put("group_id", gid).put("user_id", me).put("role", "owner"));
+                        return null;
+                    }, x -> showGroups());
+                }).show();
+        });
+        LinearLayout list = column(); ScrollView scroll = new ScrollView(this); scroll.addView(list);
+        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        run(() -> new JSONArray(api("GET", "/rest/v1/sychat_groups?select=id,name,created_at,sychat_group_members!inner(user_id)&sychat_group_members.user_id=eq." + me + "&order=created_at.desc", null)), rows -> {
+            if (rows.length() == 0) label(list, "Aucun groupe pour le moment.", 15, 0xFF999999);
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject g = rows.optJSONObject(i);
+                button(list, g.optString("name"), DARK).setOnClickListener(v -> showGroupChat(g.optString("id"), g.optString("name")));
+            }
+        });
+    }
+
+    private void showGroupChat(String groupId, String groupName) {
+        LinearLayout p = page();
+        button(p, "← Groupes", DARK).setOnClickListener(v -> showGroups());
+        label(p, groupName, 23, ORANGE);
+        LinearLayout list = column(); ScrollView scroll = new ScrollView(this); scroll.addView(list);
+        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        EditText input = field(p, "Message au groupe", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        button(p, "Envoyer", ORANGE).setOnClickListener(v -> {
+            String msg = input.getText().toString().trim(); if (msg.isEmpty()) return;
+            run(() -> api("POST", "/rest/v1/sychat_group_messages", new JSONObject().put("group_id", groupId).put("sender_id", me).put("content", msg)), x -> { input.setText(""); loadGroupMessages(groupId, list, scroll); });
+        });
+        loadGroupMessages(groupId, list, scroll);
+    }
+
+    private void loadGroupMessages(String groupId, LinearLayout list, ScrollView scroll) {
+        run(() -> new JSONArray(api("GET", "/rest/v1/sychat_group_messages?select=sender_id,content,created_at&group_id=eq." + groupId + "&order=created_at.asc&limit=100", null)), rows -> {
+            list.removeAllViews();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject m = rows.optJSONObject(i); boolean own = me.equals(m.optString("sender_id"));
+                TextView t = new TextView(this); t.setText(m.optString("content")); t.setTextColor(own ? 0xFF000000 : WHITE); t.setTextSize(16); t.setPadding(dp(13), dp(9), dp(13), dp(9)); t.setBackground(round(own ? ORANGE : DARK));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.gravity = own ? Gravity.END : Gravity.START; lp.topMargin = dp(6); list.addView(t, lp);
+            }
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        });
+    }
+
+    private void showNotifications() {
+        LinearLayout p = page(); button(p, "← Retour", DARK).setOnClickListener(v -> showContacts());
+        label(p, "Notifications", 26, ORANGE);
+        LinearLayout list = column(); ScrollView scroll = new ScrollView(this); scroll.addView(list); p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        run(() -> new JSONArray(api("GET", "/rest/v1/sychat_notifications?select=id,title,body,created_at,read_at&order=created_at.desc&limit=100", null)), rows -> {
+            if (rows.length() == 0) label(list, "Aucune notification.", 15, 0xFF999999);
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject n = rows.optJSONObject(i); LinearLayout card = column(); card.setBackground(round(DARK)); card.setPadding(dp(14), dp(10), dp(14), dp(10));
+                label(card, n.optString("title"), 17, ORANGE).setGravity(Gravity.START);
+                label(card, n.optString("body"), 14, WHITE).setGravity(Gravity.START);
+                list.addView(card);
+                if (n.isNull("read_at")) apiMarkNotification(n.optString("id"));
+            }
+        });
+    }
+
+    private void apiMarkNotification(String id) {
+        run(() -> api("PATCH", "/rest/v1/sychat_notifications?id=eq." + id, new JSONObject().put("read_at", java.time.Instant.now().toString())), x -> {});
+    }
+
+    private void hideConversation(String other) {
+        run(() -> api("POST", "/rest/v1/conversation_hidden", new JSONObject().put("user_id", me).put("other_user_id", other)), x -> { toast("Conversation masquée sur ton compte"); showContacts(); });
+    }
+
+    private void blockUser(String other, String name) {
+        new AlertDialog.Builder(this).setTitle("Bloquer " + name + " ?").setMessage("Cette personne sera ajoutée à ta liste de blocage.")
+            .setNegativeButton("Annuler", null).setPositiveButton("Bloquer", (d, w) -> run(() -> api("POST", "/rest/v1/user_blocks", new JSONObject().put("blocker_id", me).put("blocked_id", other)), x -> { toast("Utilisateur bloqué"); showContacts(); })).show();
+    }
+
+    private void reportUser(String other, String name) {
+        final String[] reasons = {"Spam", "Harcèlement", "Contenu inapproprié", "Autre"};
+        new AlertDialog.Builder(this).setTitle("Signaler " + name).setItems(reasons, (d, which) -> run(() -> api("POST", "/rest/v1/sychat_reports", new JSONObject().put("reporter_id", me).put("reported_user_id", other).put("reason", reasons[which])), x -> toast("Signalement envoyé"))).show();
     }
 
     private void bubble(LinearLayout list, JSONObject m) {

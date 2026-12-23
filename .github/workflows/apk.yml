@@ -20,6 +20,6 @@ jobs:
       - run: gradle assembleDebug
       - run: |
           cp app/build/outputs/apk/debug/app-debug.apk sychat.apk
-          gh release create "v0.6-${{ github.run_number }}" sychat.apk --title "Sychat test ${{ github.run_number }}" --latest
+          gh release create "v0.7-${{ github.run_number }}" sychat.apk --title "Sychat 0.7 test ${{ github.run_number }}" --latest
         env:
           GH_TOKEN: ${{ github.token }}
