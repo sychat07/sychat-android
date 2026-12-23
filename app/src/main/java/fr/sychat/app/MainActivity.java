@@ -1,6 +1,15 @@
 package fr.sychat.app;
 
 import android.app.*;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
+import android.net.Uri;
+import android.os.Environment;
+import androidx.core.content.FileProvider;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -29,6 +38,15 @@ public class MainActivity extends Activity {
     private int screen;
     private Runnable poll;
     private boolean locked;
+    private long updateDownloadId = -1L;
+    private final BroadcastReceiver updateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
+                if (id == updateDownloadId) installDownloadedUpdate(id);
+            }
+        }
+    };
 
     interface Job<T> { T run() throws Exception; }
 
@@ -36,6 +54,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("session", MODE_PRIVATE);
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(updateReceiver, filter);
+        checkForAppUpdate();
         me = prefs.getString("me", null);
         locked = prefs.contains("pin");
         if (me == null) showLogin(); else showContacts();
@@ -446,6 +468,93 @@ public class MainActivity extends Activity {
         list.addView(t, lp);
     }
 
+    // Vérifie la dernière version publiée dans GitHub Releases.
+    private void checkForAppUpdate() {
+        net.execute(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL("https://api.github.com/repos/sychat07/sychat-android/releases/latest").openConnection();
+                c.setConnectTimeout(10000); c.setReadTimeout(10000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setRequestProperty("User-Agent", "Sychat-Android");
+                if (c.getResponseCode() != 200) return;
+                String raw;
+                try (Scanner sc = new Scanner(c.getInputStream(), "UTF-8")) { sc.useDelimiter("\\A"); raw = sc.hasNext() ? sc.next() : ""; }
+                JSONObject release = new JSONObject(raw);
+                String tag = release.optString("tag_name", "");
+                int remoteCode = release.optInt("sychat_version_code", -1);
+                if (remoteCode < 0) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("-(\\d+)$").matcher(tag);
+                    if (m.find()) remoteCode = Integer.parseInt(m.group(1));
+                }
+                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                int localCode = Build.VERSION.SDK_INT >= 28 ? (int) info.getLongVersionCode() : info.versionCode;
+                if (remoteCode <= localCode) return;
+                JSONArray assets = release.optJSONArray("assets");
+                String apkUrl = null;
+                if (assets != null) for (int i=0; i<assets.length(); i++) {
+                    JSONObject a = assets.optJSONObject(i);
+                    if (a != null && "sychat.apk".equals(a.optString("name"))) { apkUrl = a.optString("browser_download_url"); break; }
+                }
+                if (apkUrl == null || apkUrl.isEmpty()) return;
+                final String url = apkUrl;
+                ui.post(() -> new AlertDialog.Builder(this)
+                    .setTitle("Mise à jour Sychat disponible")
+                    .setMessage("Une nouvelle version est disponible. Télécharger la mise à jour ?")
+                    .setNegativeButton("Plus tard", null)
+                    .setPositiveButton("Télécharger", (d, w) -> downloadUpdate(url))
+                    .show());
+            } catch (Exception ignored) {
+            } finally { if (c != null) c.disconnect(); }
+        });
+    }
+
+    private void downloadUpdate(String url) {
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            req.setTitle("Mise à jour Sychat");
+            req.setDescription("Téléchargement de la nouvelle version");
+            req.setMimeType("application/vnd.android.package-archive");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "sychat-update.apk");
+            updateDownloadId = dm.enqueue(req);
+            toast("Téléchargement de la mise à jour lancé");
+        } catch (Exception e) { toast("Impossible de télécharger la mise à jour"); }
+    }
+
+    private void installDownloadedUpdate(long id) {
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            DownloadManager.Query q = new DownloadManager.Query().setFilterById(id);
+            android.database.Cursor cursor = dm.query(q);
+            if (cursor == null) return;
+            Uri downloaded = null;
+            try {
+                if (cursor.moveToFirst() && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL) {
+                    String local = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
+                    if (local != null) {
+                        Uri localUri = Uri.parse(local);
+                        java.io.File apk = new java.io.File(localUri.getPath());
+                        downloaded = FileProvider.getUriForFile(this, "fr.sychat.app.fileprovider", apk);
+                    }
+                }
+            } finally { cursor.close(); }
+            if (downloaded == null) { toast("Échec du téléchargement de la mise à jour"); return; }
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                Intent settings = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+                startActivity(settings);
+                toast("Autorise Sychat à installer les mises à jour, puis relance la vérification.");
+                return;
+            }
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(downloaded, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(install);
+        } catch (Exception e) { toast("Installation impossible. Vérifie la signature de l'APK."); }
+    }
+
     @Override
     protected void onStart() { super.onStart(); if (locked && me != null) showLock(); }
 
@@ -454,6 +563,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() { super.onPause(); ui.removeCallbacksAndMessages(null); }
+
+    @Override protected void onDestroy() { try { unregisterReceiver(updateReceiver); } catch (Exception ignored) {} super.onDestroy(); }
 
     @Override
     protected void onResume() { super.onResume(); if (poll != null) poll.run(); }
