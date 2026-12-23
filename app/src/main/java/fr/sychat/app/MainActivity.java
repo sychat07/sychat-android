@@ -1,15 +1,6 @@
 package fr.sychat.app;
 
 import android.app.*;
-import android.app.DownloadManager;
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
-import android.content.pm.PackageInfo;
-import android.net.Uri;
-import android.os.Environment;
-import androidx.core.content.FileProvider;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -38,15 +29,6 @@ public class MainActivity extends Activity {
     private int screen;
     private Runnable poll;
     private boolean locked;
-    private long updateDownloadId = -1L;
-    private final BroadcastReceiver updateReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
-                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
-                if (id == updateDownloadId) installDownloadedUpdate(id);
-            }
-        }
-    };
 
     interface Job<T> { T run() throws Exception; }
 
@@ -54,10 +36,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("session", MODE_PRIVATE);
-        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(updateReceiver, filter);
-        checkForAppUpdate();
         me = prefs.getString("me", null);
         locked = prefs.contains("pin");
         if (me == null) showLogin(); else showContacts();
@@ -132,13 +110,6 @@ public class MainActivity extends Activity {
             api("POST", "/rest/v1/contacts", new JSONObject().put("contact_id", friend));
             return null;
         }, x -> showContacts()));
-        LinearLayout shortcuts = row(p);
-        Button groups = button(shortcuts, "Groupes", DARK);
-        Button notices = button(shortcuts, "Notifications", DARK);
-        groups.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1));
-        notices.setLayoutParams(new LinearLayout.LayoutParams(0, dp(46), 1));
-        groups.setOnClickListener(v -> showGroups());
-        notices.setOnClickListener(v -> showNotifications());
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -215,11 +186,6 @@ public class MainActivity extends Activity {
             if (n.length() < 3 || n.length() > 20) { toast("Pseudo : 3 à 20 caractères"); return; }
             run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> toast("Pseudo changé"));
         });
-        EditText bio = field(p, "Bio (facultatif)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        EditText avatarUrl = field(p, "Lien de photo de profil", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        EditText bannerUrl = field(p, "Lien de bannière", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        button(p, "Enregistrer le profil", ORANGE).setOnClickListener(v -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
-                new JSONObject().put("bio", bio.getText().toString().trim()).put("avatar_url", nullableUrl(avatarUrl.getText().toString())).put("banner_url", nullableUrl(bannerUrl.getText().toString()))), x -> toast("Profil enregistré")));
         EditText pin = field(p, "Code PIN (4 à 8 chiffres)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         button(p, "Activer le verrou", ORANGE).setOnClickListener(v -> {
             String n = pin.getText().toString();
@@ -311,17 +277,6 @@ public class MainActivity extends Activity {
         who.setTextSize(20);
         who.setTextColor(WHITE);
         head.addView(who);
-        TextView more = new TextView(this);
-        more.setText("⋮"); more.setTextSize(28); more.setTextColor(ORANGE);
-        head.addView(more);
-        more.setOnClickListener(v -> {
-            String[] actions = {"Masquer la conversation", "Bloquer cet utilisateur", "Signaler cet utilisateur"};
-            new AlertDialog.Builder(this).setTitle(friendName).setItems(actions, (d, which) -> {
-                if (which == 0) hideConversation(friend);
-                else if (which == 1) blockUser(friend, friendName);
-                else reportUser(friend, friendName);
-            }).show();
-        });
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -356,103 +311,6 @@ public class MainActivity extends Activity {
         poll.run();
     }
 
-    private String nullableUrl(String raw) {
-        String value = raw == null ? "" : raw.trim();
-        if (value.isEmpty()) return "";
-        if (!value.startsWith("https://")) throw new IllegalArgumentException("Utilise un lien HTTPS");
-        return value;
-    }
-
-    private void showGroups() {
-        LinearLayout p = page();
-        button(p, "← Retour", DARK).setOnClickListener(v -> showContacts());
-        label(p, "Tes groupes", 26, ORANGE);
-        button(p, "+ Créer un groupe", ORANGE).setOnClickListener(v -> {
-            EditText name = new EditText(this); name.setHint("Nom du groupe"); name.setTextColor(WHITE); name.setHintTextColor(0xFF888888);
-            new AlertDialog.Builder(this).setTitle("Nouveau groupe").setView(name)
-                .setNegativeButton("Annuler", null).setPositiveButton("Créer", (d, w) -> {
-                    String n = name.getText().toString().trim();
-                    if (n.length() < 2 || n.length() > 48) { toast("Le nom doit contenir 2 à 48 caractères"); return; }
-                    run(() -> {
-                        JSONArray made = new JSONArray(api("POST", "/rest/v1/sychat_groups?select=id", new JSONObject().put("name", n).put("created_by", me)));
-                        if (made.length() == 0) throw new Exception("Création impossible");
-                        String gid = made.getJSONObject(0).getString("id");
-                        api("POST", "/rest/v1/sychat_group_members", new JSONObject().put("group_id", gid).put("user_id", me).put("role", "owner"));
-                        return null;
-                    }, x -> showGroups());
-                }).show();
-        });
-        LinearLayout list = column(); ScrollView scroll = new ScrollView(this); scroll.addView(list);
-        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        run(() -> new JSONArray(api("GET", "/rest/v1/sychat_groups?select=id,name,created_at,sychat_group_members!inner(user_id)&sychat_group_members.user_id=eq." + me + "&order=created_at.desc", null)), rows -> {
-            if (rows.length() == 0) label(list, "Aucun groupe pour le moment.", 15, 0xFF999999);
-            for (int i = 0; i < rows.length(); i++) {
-                JSONObject g = rows.optJSONObject(i);
-                button(list, g.optString("name"), DARK).setOnClickListener(v -> showGroupChat(g.optString("id"), g.optString("name")));
-            }
-        });
-    }
-
-    private void showGroupChat(String groupId, String groupName) {
-        LinearLayout p = page();
-        button(p, "← Groupes", DARK).setOnClickListener(v -> showGroups());
-        label(p, groupName, 23, ORANGE);
-        LinearLayout list = column(); ScrollView scroll = new ScrollView(this); scroll.addView(list);
-        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        EditText input = field(p, "Message au groupe", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        button(p, "Envoyer", ORANGE).setOnClickListener(v -> {
-            String msg = input.getText().toString().trim(); if (msg.isEmpty()) return;
-            run(() -> api("POST", "/rest/v1/sychat_group_messages", new JSONObject().put("group_id", groupId).put("sender_id", me).put("content", msg)), x -> { input.setText(""); loadGroupMessages(groupId, list, scroll); });
-        });
-        loadGroupMessages(groupId, list, scroll);
-    }
-
-    private void loadGroupMessages(String groupId, LinearLayout list, ScrollView scroll) {
-        run(() -> new JSONArray(api("GET", "/rest/v1/sychat_group_messages?select=sender_id,content,created_at&group_id=eq." + groupId + "&order=created_at.asc&limit=100", null)), rows -> {
-            list.removeAllViews();
-            for (int i = 0; i < rows.length(); i++) {
-                JSONObject m = rows.optJSONObject(i); boolean own = me.equals(m.optString("sender_id"));
-                TextView t = new TextView(this); t.setText(m.optString("content")); t.setTextColor(own ? 0xFF000000 : WHITE); t.setTextSize(16); t.setPadding(dp(13), dp(9), dp(13), dp(9)); t.setBackground(round(own ? ORANGE : DARK));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.gravity = own ? Gravity.END : Gravity.START; lp.topMargin = dp(6); list.addView(t, lp);
-            }
-            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-        });
-    }
-
-    private void showNotifications() {
-        LinearLayout p = page(); button(p, "← Retour", DARK).setOnClickListener(v -> showContacts());
-        label(p, "Notifications", 26, ORANGE);
-        LinearLayout list = column(); ScrollView scroll = new ScrollView(this); scroll.addView(list); p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        run(() -> new JSONArray(api("GET", "/rest/v1/sychat_notifications?select=id,title,body,created_at,read_at&order=created_at.desc&limit=100", null)), rows -> {
-            if (rows.length() == 0) label(list, "Aucune notification.", 15, 0xFF999999);
-            for (int i = 0; i < rows.length(); i++) {
-                JSONObject n = rows.optJSONObject(i); LinearLayout card = column(); card.setBackground(round(DARK)); card.setPadding(dp(14), dp(10), dp(14), dp(10));
-                label(card, n.optString("title"), 17, ORANGE).setGravity(Gravity.START);
-                label(card, n.optString("body"), 14, WHITE).setGravity(Gravity.START);
-                list.addView(card);
-                if (n.isNull("read_at")) apiMarkNotification(n.optString("id"));
-            }
-        });
-    }
-
-    private void apiMarkNotification(String id) {
-        run(() -> api("PATCH", "/rest/v1/sychat_notifications?id=eq." + id, new JSONObject().put("read_at", java.time.Instant.now().toString())), x -> {});
-    }
-
-    private void hideConversation(String other) {
-        run(() -> api("POST", "/rest/v1/conversation_hidden", new JSONObject().put("user_id", me).put("other_user_id", other)), x -> { toast("Conversation masquée sur ton compte"); showContacts(); });
-    }
-
-    private void blockUser(String other, String name) {
-        new AlertDialog.Builder(this).setTitle("Bloquer " + name + " ?").setMessage("Cette personne sera ajoutée à ta liste de blocage.")
-            .setNegativeButton("Annuler", null).setPositiveButton("Bloquer", (d, w) -> run(() -> api("POST", "/rest/v1/user_blocks", new JSONObject().put("blocker_id", me).put("blocked_id", other)), x -> { toast("Utilisateur bloqué"); showContacts(); })).show();
-    }
-
-    private void reportUser(String other, String name) {
-        final String[] reasons = {"Spam", "Harcèlement", "Contenu inapproprié", "Autre"};
-        new AlertDialog.Builder(this).setTitle("Signaler " + name).setItems(reasons, (d, which) -> run(() -> api("POST", "/rest/v1/sychat_reports", new JSONObject().put("reporter_id", me).put("reported_user_id", other).put("reason", reasons[which])), x -> toast("Signalement envoyé"))).show();
-    }
-
     private void bubble(LinearLayout list, JSONObject m) {
         boolean own = m.optString("sender_id").equals(me);
         TextView t = new TextView(this);
@@ -468,93 +326,6 @@ public class MainActivity extends Activity {
         list.addView(t, lp);
     }
 
-    // Vérifie la dernière version publiée dans GitHub Releases.
-    private void checkForAppUpdate() {
-        net.execute(() -> {
-            HttpURLConnection c = null;
-            try {
-                c = (HttpURLConnection) new URL("https://api.github.com/repos/sychat07/sychat-android/releases/latest").openConnection();
-                c.setConnectTimeout(10000); c.setReadTimeout(10000);
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setRequestProperty("User-Agent", "Sychat-Android");
-                if (c.getResponseCode() != 200) return;
-                String raw;
-                try (Scanner sc = new Scanner(c.getInputStream(), "UTF-8")) { sc.useDelimiter("\\A"); raw = sc.hasNext() ? sc.next() : ""; }
-                JSONObject release = new JSONObject(raw);
-                String tag = release.optString("tag_name", "");
-                int remoteCode = release.optInt("sychat_version_code", -1);
-                if (remoteCode < 0) {
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("-(\\d+)$").matcher(tag);
-                    if (m.find()) remoteCode = Integer.parseInt(m.group(1));
-                }
-                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-                int localCode = Build.VERSION.SDK_INT >= 28 ? (int) info.getLongVersionCode() : info.versionCode;
-                if (remoteCode <= localCode) return;
-                JSONArray assets = release.optJSONArray("assets");
-                String apkUrl = null;
-                if (assets != null) for (int i=0; i<assets.length(); i++) {
-                    JSONObject a = assets.optJSONObject(i);
-                    if (a != null && "sychat.apk".equals(a.optString("name"))) { apkUrl = a.optString("browser_download_url"); break; }
-                }
-                if (apkUrl == null || apkUrl.isEmpty()) return;
-                final String url = apkUrl;
-                ui.post(() -> new AlertDialog.Builder(this)
-                    .setTitle("Mise à jour Sychat disponible")
-                    .setMessage("Une nouvelle version est disponible. Télécharger la mise à jour ?")
-                    .setNegativeButton("Plus tard", null)
-                    .setPositiveButton("Télécharger", (d, w) -> downloadUpdate(url))
-                    .show());
-            } catch (Exception ignored) {
-            } finally { if (c != null) c.disconnect(); }
-        });
-    }
-
-    private void downloadUpdate(String url) {
-        try {
-            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-            req.setTitle("Mise à jour Sychat");
-            req.setDescription("Téléchargement de la nouvelle version");
-            req.setMimeType("application/vnd.android.package-archive");
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "sychat-update.apk");
-            updateDownloadId = dm.enqueue(req);
-            toast("Téléchargement de la mise à jour lancé");
-        } catch (Exception e) { toast("Impossible de télécharger la mise à jour"); }
-    }
-
-    private void installDownloadedUpdate(long id) {
-        try {
-            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            DownloadManager.Query q = new DownloadManager.Query().setFilterById(id);
-            android.database.Cursor cursor = dm.query(q);
-            if (cursor == null) return;
-            Uri downloaded = null;
-            try {
-                if (cursor.moveToFirst() && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL) {
-                    String local = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
-                    if (local != null) {
-                        Uri localUri = Uri.parse(local);
-                        java.io.File apk = new java.io.File(localUri.getPath());
-                        downloaded = FileProvider.getUriForFile(this, "fr.sychat.app.fileprovider", apk);
-                    }
-                }
-            } finally { cursor.close(); }
-            if (downloaded == null) { toast("Échec du téléchargement de la mise à jour"); return; }
-            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-                Intent settings = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + getPackageName()));
-                startActivity(settings);
-                toast("Autorise Sychat à installer les mises à jour, puis relance la vérification.");
-                return;
-            }
-            Intent install = new Intent(Intent.ACTION_VIEW);
-            install.setDataAndType(downloaded, "application/vnd.android.package-archive");
-            install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(install);
-        } catch (Exception e) { toast("Installation impossible. Vérifie la signature de l'APK."); }
-    }
-
     @Override
     protected void onStart() { super.onStart(); if (locked && me != null) showLock(); }
 
@@ -563,8 +334,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() { super.onPause(); ui.removeCallbacksAndMessages(null); }
-
-    @Override protected void onDestroy() { try { unregisterReceiver(updateReceiver); } catch (Exception ignored) {} super.onDestroy(); }
 
     @Override
     protected void onResume() { super.onResume(); if (poll != null) poll.run(); }
@@ -624,11 +393,6 @@ public class MainActivity extends Activity {
         c.setRequestMethod(method);
         c.setConnectTimeout(15000);
         c.setReadTimeout(15000);
-        // PostgREST returns an empty body for inserts by default. Group creation
-        // immediately reads the generated id, so explicitly request the row.
-        if ("POST".equalsIgnoreCase(method) && path.startsWith("/rest/v1/sychat_groups?select=id")) {
-            c.setRequestProperty("Prefer", "return=representation");
-        }
         c.setRequestProperty("apikey", KEY);
         if (token != null && !path.startsWith("/auth/")) c.setRequestProperty("Authorization", "Bearer " + token);
         if (body != null) {
