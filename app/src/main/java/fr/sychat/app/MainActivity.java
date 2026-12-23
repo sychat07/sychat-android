@@ -41,14 +41,20 @@ public class MainActivity extends Activity {
         if (me == null) showLogin(); else showContacts();
     }
 
-    private void showLogin() {
+    private LinearLayout authPage(String title, String subtitle) {
+        peer = null;
         LinearLayout p = page();
         p.setGravity(Gravity.CENTER);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.logo);
-        p.addView(logo, new LinearLayout.LayoutParams(-1, dp(140)));
-        label(p, "Sychat", 36, WHITE);
-        EditText name = field(p, "Pseudo (seulement pour créer un compte)", InputType.TYPE_CLASS_TEXT);
+        p.addView(logo, new LinearLayout.LayoutParams(-1, dp(120)));
+        label(p, title, 30, WHITE);
+        label(p, subtitle, 15, 0xFF999999);
+        return p;
+    }
+
+    private void showLogin() {
+        LinearLayout p = authPage("Connexion", "Content de te revoir sur Sychat");
         EditText mail = field(p, "Adresse e-mail", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         EditText pass = field(p, "Mot de passe", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         button(p, "Se connecter", ORANGE).setOnClickListener(v -> run(() -> {
@@ -56,13 +62,29 @@ public class MainActivity extends Activity {
             save(new JSONObject(http("POST", "/auth/v1/token?grant_type=password", b)));
             return null;
         }, x -> showContacts()));
-        button(p, "Créer mon compte", DARK).setOnClickListener(v -> {
-            String n = name.getText().toString().trim();
+        button(p, "Pas de compte ? Créer un compte", 0xFF000000).setOnClickListener(v -> showSignup());
+    }
+
+    private void showSignup() {
+        LinearLayout p = authPage("Créer un compte", "Choisis ton pseudo");
+        int id = screen;
+        EditText name = field(p, "Pseudo (3 à 20 caractères)", InputType.TYPE_CLASS_TEXT);
+        EditText mail = field(p, "Adresse e-mail", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText pass = field(p, "Mot de passe (6 caractères minimum)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText again = field(p, "Confirme le mot de passe", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        button(p, "Créer mon compte", ORANGE).setOnClickListener(v -> {
+            String n = name.getText().toString().trim(), pw = pass.getText().toString();
             if (n.length() < 3 || n.length() > 20) { toast("Pseudo : 3 à 20 caractères"); return; }
+            if (pw.length() < 6) { toast("Mot de passe : 6 caractères minimum"); return; }
+            if (!pw.equals(again.getText().toString())) { toast("Les mots de passe sont différents"); return; }
             run(() -> http("POST", "/auth/v1/signup", new JSONObject().put("email", mail.getText().toString().trim())
-                    .put("password", pass.getText().toString()).put("data", new JSONObject().put("pseudo", n))),
-                x -> toast("Confirme ton compte avec l’e-mail reçu, puis connecte-toi"));
+                    .put("password", pw).put("data", new JSONObject().put("pseudo", n))),
+                x -> {
+                    toast("Confirme ton compte avec l’e-mail reçu, puis connecte-toi");
+                    if (id == screen) showLogin();
+                });
         });
+        button(p, "J’ai déjà un compte", 0xFF000000).setOnClickListener(v -> showLogin());
     }
 
     private void showContacts() {
@@ -317,7 +339,7 @@ public class MainActivity extends Activity {
     protected void onResume() { super.onResume(); if (poll != null) poll.run(); }
 
     @Override
-    public void onBackPressed() { if (peer != null) showContacts(); else super.onBackPressed(); }
+    public void onBackPressed() { if (me == null) { super.onBackPressed(); return; } if (peer != null) showContacts(); else super.onBackPressed(); }
 
     private <T> void run(Job<T> job, Consumer<T> done) {
         net.execute(() -> {
