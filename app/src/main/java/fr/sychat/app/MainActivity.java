@@ -1,6 +1,9 @@
 package fr.sychat.app;
 
 import android.app.*;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.content.SharedPreferences;
 import android.graphics.drawable.GradientDrawable;
 import android.os.*;
@@ -25,6 +28,7 @@ public class MainActivity extends Activity {
     private String token, me, peer, peerName, shown;
     private int screen;
     private Runnable poll;
+    private boolean locked;
 
     interface Job<T> { T run() throws Exception; }
 
@@ -33,6 +37,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("session", MODE_PRIVATE);
         me = prefs.getString("me", null);
+        locked = prefs.contains("pin");
         if (me == null) showLogin(); else showContacts();
     }
 
@@ -61,14 +66,20 @@ public class MainActivity extends Activity {
     }
 
     private void showContacts() {
+        if (locked) return;
         peer = null;
         LinearLayout p = page();
         int id = screen;
-        label(p, "Sychat", 30, ORANGE);
-        TextView mine = label(p, "Chargement...", 16, WHITE);
-        mine.setTextIsSelectable(true);
-        EditText code = field(p, "ID de ton ami", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        button(p, "Ajouter", ORANGE).setOnClickListener(v -> run(() -> {
+        LinearLayout head = row(p);
+        TextView title = new TextView(this);
+        title.setText("Sychat.");
+        title.setTextSize(32);
+        title.setTextColor(ORANGE);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView settings = avatar("⚙");
+        head.addView(settings);
+        EditText code = field(p, "Ajouter un ami avec son ID", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        button(p, "+ Ajouter", ORANGE).setOnClickListener(v -> run(() -> {
             JSONArray found = new JSONArray(api("POST", "/rest/v1/rpc/find_by_code",
                     new JSONObject().put("p_code", code.getText().toString().trim())));
             if (found.length() == 0) throw new Exception("Aucun compte avec cet ID");
@@ -81,32 +92,177 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        button(p, "Se déconnecter", DARK).setOnClickListener(v -> { prefs.edit().clear().apply(); token = me = null; showLogin(); });
+        LinearLayout boxes = column();
+        p.addView(boxes, p.indexOfChild(scroll));
+        poll = () -> run(() -> new JSONArray(api("POST", "/rest/v1/rpc/message_requests", new JSONObject())), r -> {
+            if (id != screen) return;
+            boxes.removeAllViews();
+            for (int i = 0; i < r.length(); i++) request(boxes, r.optJSONObject(i));
+            ui.removeCallbacks(poll);
+            ui.postDelayed(poll, 5000);
+        });
+        poll.run();
         run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code&order=pseudo", null)), all -> {
             if (id != screen) return;
             for (int i = 0; i < all.length(); i++) {
                 JSONObject o = all.optJSONObject(i);
+                String name = o.optString("pseudo");
                 if (o.optString("id").equals(me)) {
-                    mine.setText(o.optString("pseudo") + " · Ton ID : " + o.optString("code"));
-                } else {
-                    button(list, o.optString("pseudo"), DARK).setOnClickListener(v -> showChat(o.optString("id"), o.optString("pseudo")));
+                    settings.setOnClickListener(v -> showProfile(name, o.optString("code")));
+                    continue;
                 }
+                LinearLayout item = row(list);
+                item.setBackground(round(DARK));
+                item.setPadding(dp(14), dp(12), dp(14), dp(12));
+                item.addView(avatar(name));
+                TextView t = new TextView(this);
+                t.setText("   " + name);
+                t.setTextSize(18);
+                t.setTextColor(WHITE);
+                item.addView(t);
+                item.setOnClickListener(v -> showChat(o.optString("id"), name));
             }
-            if (list.getChildCount() == 0) label(list, "Aucun contact. Ajoutez chacun l’ID de l’autre.", 15, 0xFF999999);
+            if (list.getChildCount() == 0) label(list, "\nAucun contact.\nAjoute un ami avec son ID.", 15, 0xFF999999);
         });
     }
 
+    private void request(LinearLayout boxes, JSONObject o) {
+        String friend = o.optString("id"), name = o.optString("pseudo");
+        LinearLayout box = column();
+        box.setBackground(round(DARK));
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        label(box, "Demande de message de " + name, 17, ORANGE);
+        label(box, o.optString("content"), 15, WHITE).setMaxLines(3);
+        LinearLayout choices = row(box);
+        for (boolean accept : new boolean[] {true, false}) {
+            Button b = button(choices, accept ? "Accepter" : "Refuser", accept ? ORANGE : 0xFF333333);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1);
+            lp.setMargins(dp(4), 0, dp(4), 0);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(v -> run(() -> accept
+                    ? api("POST", "/rest/v1/contacts", new JSONObject().put("contact_id", friend))
+                    : api("POST", "/rest/v1/refused", new JSONObject().put("blocked_id", friend)),
+                x -> { if (accept) showChat(friend, name); else showContacts(); }));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(10);
+        boxes.addView(box, lp);
+    }
+
+    private void showProfile(String name, String code) {
+        LinearLayout p = page();
+        button(p, "←  Retour", DARK).setOnClickListener(v -> showContacts());
+        label(p, "\nTon ID : " + code, 20, WHITE);
+        button(p, "Copier mon ID", DARK).setOnClickListener(v -> {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
+            toast("ID copié");
+        });
+        EditText pseudo = field(p, "Pseudo", InputType.TYPE_CLASS_TEXT);
+        pseudo.setText(name);
+        button(p, "Changer le pseudo", ORANGE).setOnClickListener(v -> {
+            String n = pseudo.getText().toString().trim();
+            if (n.length() < 3 || n.length() > 20) { toast("Pseudo : 3 à 20 caractères"); return; }
+            run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> toast("Pseudo changé"));
+        });
+        EditText pin = field(p, "Code PIN (4 à 8 chiffres)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        button(p, "Activer le verrou", ORANGE).setOnClickListener(v -> {
+            String n = pin.getText().toString();
+            if (n.length() < 4 || n.length() > 8) { toast("4 à 8 chiffres"); return; }
+            prefs.edit().putString("pin", hash(n)).apply();
+            pin.setText("");
+            toast("Verrou activé");
+        });
+        button(p, "Désactiver le verrou", DARK).setOnClickListener(v -> { prefs.edit().remove("pin").apply(); toast("Verrou désactivé"); });
+        button(p, "Se déconnecter", DARK).setOnClickListener(v -> logout());
+    }
+
+    private void showLock() {
+        String friend = peer, friendName = peerName;
+        peer = null;
+        LinearLayout p = page();
+        p.setGravity(Gravity.CENTER);
+        label(p, "Sychat est verrouillé", 24, WHITE);
+        EditText pin = field(p, "Code PIN", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        Runnable open = () -> {
+            locked = false;
+            if (friend == null) showContacts(); else showChat(friend, friendName);
+        };
+        button(p, "Déverrouiller", ORANGE).setOnClickListener(v -> {
+            if (hash(pin.getText().toString()).equals(prefs.getString("pin", ""))) open.run(); else toast("Code incorrect");
+        });
+        if (Build.VERSION.SDK_INT >= 28) button(p, "Empreinte", DARK).setOnClickListener(v ->
+            new BiometricPrompt.Builder(this).setTitle("Sychat")
+                .setNegativeButton("Utiliser le PIN", getMainExecutor(), (d, w) -> {}).build()
+                .authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                    @Override
+                    public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { open.run(); }
+                }));
+        button(p, "PIN oublié : se déconnecter", DARK).setOnClickListener(v -> logout());
+    }
+
+    private void logout() {
+        prefs.edit().clear().apply();
+        token = me = peer = null;
+        locked = false;
+        showLogin();
+    }
+
+    private String hash(String pin) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest((me + pin).getBytes(StandardCharsets.UTF_8));
+            return android.util.Base64.encodeToString(d, android.util.Base64.NO_WRAP);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private TextView avatar(String name) {
+        TextView t = new TextView(this);
+        t.setText(name.substring(0, 1).toUpperCase());
+        t.setTextSize(20);
+        t.setTextColor(0xFF000000);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(round(ORANGE));
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return t;
+    }
+
+    private LinearLayout row(LinearLayout p) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(10);
+        p.addView(r, lp);
+        return r;
+    }
+
     private void showChat(String friend, String friendName) {
+        if (locked) return;
         peer = friend;
         peerName = friendName;
         shown = "";
         LinearLayout p = page();
-        button(p, "←  " + friendName, DARK).setOnClickListener(v -> showContacts());
+        LinearLayout head = row(p);
+        TextView back = new TextView(this);
+        back.setText("←   ");
+        back.setTextSize(28);
+        back.setTextColor(WHITE);
+        back.setOnClickListener(v -> showContacts());
+        head.addView(back);
+        head.addView(avatar(friendName));
+        TextView who = new TextView(this);
+        who.setText("   " + friendName);
+        who.setTextSize(20);
+        who.setTextColor(WHITE);
+        head.addView(who);
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout bar = row(p);
         EditText input = field(p, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        p.removeView(input);
+        bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         int id = screen;
         poll = () -> run(() -> new JSONArray(api("GET", "/rest/v1/messages?select=sender_id,content&order=id.desc&limit=100"
                 + "&or=(and(sender_id.eq." + me + ",recipient_id.eq." + friend + "),and(sender_id.eq." + friend + ",recipient_id.eq." + me + "))", null)), m -> {
@@ -121,7 +277,10 @@ public class MainActivity extends Activity {
             ui.removeCallbacks(poll);
             ui.postDelayed(poll, 3000);
         });
-        button(p, "Envoyer", ORANGE).setOnClickListener(v -> {
+        TextView send = avatar("➤");
+        ((LinearLayout.LayoutParams) send.getLayoutParams()).leftMargin = dp(8);
+        bar.addView(send);
+        send.setOnClickListener(v -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
             run(() -> api("POST", "/rest/v1/messages", new JSONObject().put("recipient_id", friend).put("content", text)),
@@ -146,10 +305,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() { super.onStart(); if (locked && me != null) showLock(); }
+
+    @Override
+    protected void onStop() { super.onStop(); locked = me != null && prefs.contains("pin"); }
+
+    @Override
     protected void onPause() { super.onPause(); ui.removeCallbacksAndMessages(null); }
 
     @Override
-    protected void onResume() { super.onResume(); if (peer != null) poll.run(); }
+    protected void onResume() { super.onResume(); if (poll != null) poll.run(); }
 
     @Override
     public void onBackPressed() { if (peer != null) showContacts(); else super.onBackPressed(); }
@@ -162,7 +327,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 ui.post(() -> {
                     toast(friendly(e));
-                    if (peer != null) { ui.removeCallbacks(poll); ui.postDelayed(poll, 8000); }
+                    if (poll != null) { ui.removeCallbacks(poll); ui.postDelayed(poll, 8000); }
                 });
             }
         });
@@ -237,6 +402,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout page() {
         screen++;
+        poll = null;
         ui.removeCallbacksAndMessages(null);
         LinearLayout p = column();
         p.setPadding(dp(20), dp(20), dp(20), dp(20));

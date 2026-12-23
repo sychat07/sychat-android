@@ -2,5 +2,7 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
     namespace 'fr.sychat.app'
     compileSdk 35
-    defaultConfig { applicationId 'fr.sychat.app'; minSdk 26; targetSdk 34; versionCode 3; versionName '0.3' }
+    defaultConfig { applicationId 'fr.sychat.app'; minSdk 26; targetSdk 34; versionCode 5; versionName '0.5' }
+    def key = rootProject.file('sychat.keystore')
+    if (key.exists()) signingConfigs { debug { storeFile key } }
 }

@@ -14,9 +14,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - run: if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > sychat.keystore; fi
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
       - run: gradle assembleDebug
       - run: |
           cp app/build/outputs/apk/debug/app-debug.apk sychat.apk
-          gh release create "v0.3-${{ github.run_number }}" sychat.apk --title "Sychat test ${{ github.run_number }}" --latest
+          gh release create "v0.5-${{ github.run_number }}" sychat.apk --title "Sychat test ${{ github.run_number }}" --latest
         env:
           GH_TOKEN: ${{ github.token }}
