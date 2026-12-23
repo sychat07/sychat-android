@@ -624,6 +624,11 @@ public class MainActivity extends Activity {
         c.setRequestMethod(method);
         c.setConnectTimeout(15000);
         c.setReadTimeout(15000);
+        // PostgREST returns an empty body for inserts by default. Group creation
+        // immediately reads the generated id, so explicitly request the row.
+        if ("POST".equalsIgnoreCase(method) && path.startsWith("/rest/v1/sychat_groups?select=id")) {
+            c.setRequestProperty("Prefer", "return=representation");
+        }
         c.setRequestProperty("apikey", KEY);
         if (token != null && !path.startsWith("/auth/")) c.setRequestProperty("Authorization", "Bearer " + token);
         if (body != null) {
