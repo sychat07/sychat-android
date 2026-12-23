@@ -1,8 +1,29 @@
-plugins { id 'com.android.application' version '8.7.3' }
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+}
+
 android {
-    namespace 'fr.sychat.app'
-    compileSdk 35
-    defaultConfig { applicationId 'fr.sychat.app'; minSdk 26; targetSdk 34; versionCode 6; versionName '0.6' }
+    namespace = 'fr.sychat.app'
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = 'fr.sychat.app'
+        minSdk = 26
+        targetSdk = 34
+        versionCode = providers.gradleProperty('VERSION_CODE').getOrElse('8').toInteger()
+        versionName = providers.gradleProperty('VERSION_NAME').getOrElse('0.8')
+    }
+
     def key = rootProject.file('sychat.keystore')
-    if (key.exists()) signingConfigs { debug { storeFile key } }
+    if (key.exists()) {
+        signingConfigs {
+            debug {
+                storeFile = key
+            }
+        }
+    }
 }
