@@ -38,7 +38,10 @@ public class MainActivity extends Activity {
     private boolean picking, pickingBanner;
     private String friendPhoto;
     private Runnable back;
-    private final ExecutorService net = Executors.newSingleThreadExecutor();
+    private final ExecutorService net = Executors.newFixedThreadPool(4);
+    /** Dernières réponses, affichées tout de suite pendant qu'on actualise. */
+    private final java.util.HashMap<String, Object> memory = new java.util.HashMap<>();
+    private final android.util.LruCache<String, Bitmap> circles = new android.util.LruCache<>(60);
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private static final int BG = 0xFF000000;
@@ -48,7 +51,8 @@ public class MainActivity extends Activity {
     private Runnable swipeLeft, swipeRight;
     private GestureDetector gestures;
     private int slide;
-    private String token, me, peer, peerName, shown;
+    private volatile String token;
+    private String me, peer, peerName, shown;
     private int screen;
     private Runnable poll;
     private boolean locked;
@@ -240,21 +244,22 @@ public class MainActivity extends Activity {
         });
         poll.run();
 
-                run(() -> {
+                cached("contacts", () -> {
             JSONArray contacts = new JSONArray(api("GET", "/rest/v1/contacts?select=contact_id&owner_id=eq." + me, null));
             JSONArray hidden = new JSONArray();
             try { hidden = new JSONArray(api("GET", "/rest/v1/conversation_hidden?select=other_user_id&user_id=eq." + me, null)); }
             catch (Exception ignored) { }
             java.util.HashSet<String> hiddenIds = new java.util.HashSet<>();
             for (int h = 0; h < hidden.length(); h++) hiddenIds.add(hidden.optJSONObject(h).optString("other_user_id"));
-            JSONArray visibleContacts = new JSONArray();
+            StringBuilder ids = new StringBuilder();
             for (int i = 0; i < contacts.length(); i++) {
                 String friendId = contacts.optJSONObject(i).optString("contact_id");
                 if (friendId.isEmpty() || hiddenIds.contains(friendId)) continue;
-                JSONArray profile = new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code,avatar&id=eq." + friendId + "&limit=1", null));
-                if (profile.length() > 0) visibleContacts.put(profile.optJSONObject(0));
+                if (ids.length() > 0) ids.append(',');
+                ids.append(friendId);
             }
-            return visibleContacts;
+            if (ids.length() == 0) return new JSONArray();
+            return new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code,avatar&id=in.(" + ids + ")&order=pseudo.asc", null));
         }, contacts -> {
             if (id != screen) return;
             list.removeAllViews();
@@ -622,6 +627,7 @@ public class MainActivity extends Activity {
         c.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         if (action != null) {
             c.addView(new IconView(this, "chevron", MUTED), new LinearLayout.LayoutParams(dp(24), dp(24)));
+            c.setForeground(pressable(0));
             c.setOnClickListener(v -> action.run());
         }
         return c;
@@ -778,30 +784,29 @@ public class MainActivity extends Activity {
     }
 
     private void showAdminPanel() {
-        int asked = screen;
+        LinearLayout p = adminPage("Administration", this::showContacts);
+        int id = screen;
+        LinearLayout stats = row(p);
+        TextView users = stat(stats, "Utilisateurs", 0);
+        TextView open = stat(stats, "Signalements à traiter", dp(10));
+        section(p, "Gestion");
+        entry(p, tileIcon("group"), "Utilisateurs", "Profils, rôles et badges", this::showAdminUsers);
+        entry(p, tileIcon("flag"), "Signalements", "Lire et traiter les alertes", () -> showAdminReports(true));
+        // La base refuse de toute façon les données aux non-administrateurs.
         run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
-            if (asked != screen) return;
             boolean admin = false;
             for (int i = 0; i < roles.length(); i++)
                 if ("admin".equals(roles.optJSONObject(i).optString("role"))) admin = true;
-            if (!admin) { toast("Accès administrateur refusé"); return; }
-            LinearLayout p = adminPage("Administration", this::showContacts);
-            int id = screen;
-            LinearLayout stats = row(p);
-            TextView users = stat(stats, "Utilisateurs", 0);
-            TextView open = stat(stats, "Signalements à traiter", dp(10));
-            section(p, "Gestion");
-            entry(p, tileIcon("group"), "Utilisateurs", "Profils, rôles et badges", this::showAdminUsers);
-            entry(p, tileIcon("flag"), "Signalements", "Lire et traiter les alertes", () -> showAdminReports(true));
-            run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=id&limit=1000", null)), a -> {
-                if (id == screen) users.setText(String.valueOf(a.length()));
-            });
-            run(this::loadReports, a -> {
-                if (id != screen) return;
-                int count = 0;
-                for (int i = 0; i < a.length(); i++) if (isPending(a.optJSONObject(i))) count++;
-                open.setText(String.valueOf(count));
-            });
+            if (!admin && id == screen) { toast("Accès administrateur refusé"); showContacts(); }
+        });
+        cached("admin_count", () -> new JSONArray(api("GET", "/rest/v1/profiles?select=id&limit=1000", null)), a -> {
+            if (id == screen) users.setText(String.valueOf(a.length()));
+        });
+        cached("reports", this::loadReports, a -> {
+            if (id != screen) return;
+            int count = 0;
+            for (int i = 0; i < a.length(); i++) if (isPending(a.optJSONObject(i))) count++;
+            open.setText(String.valueOf(count));
         });
     }
 
@@ -811,28 +816,29 @@ public class MainActivity extends Activity {
         EditText search = field(p, "Rechercher un pseudo ou un ID", InputType.TYPE_CLASS_TEXT);
         LinearLayout list = column();
         p.addView(list, new LinearLayout.LayoutParams(-1, -2));
-        TextView loading = text(list, "Chargement...", 14, MUTED);
-        run(() -> new JSONArray(api("GET",
+        text(list, "Chargement...", 14, MUTED);
+        JSONArray[] data = {new JSONArray()};
+        Runnable draw = () -> {
+            list.removeAllViews();
+            String wanted = search.getText().toString().trim().toLowerCase(java.util.Locale.FRANCE);
+            for (int i = 0; i < data[0].length(); i++) {
+                JSONObject u = data[0].optJSONObject(i);
+                if (u == null) continue;
+                String name = u.optString("pseudo", "Utilisateur"), code = u.optString("code");
+                if (!(name + " " + code).toLowerCase(java.util.Locale.FRANCE).contains(wanted)) continue;
+                entry(list, avatar(name.isEmpty() ? "?" : name), name, "ID " + code, () -> showAdminUser(u));
+            }
+            if (list.getChildCount() == 0) text(list, "Aucun utilisateur trouvé.", 14, MUTED);
+        };
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) { draw.run(); }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+        cached("admin_users", () -> new JSONArray(api("GET",
                 "/rest/v1/profiles?select=id,pseudo,code,bio&order=pseudo.asc&limit=200", null)), users -> {
             if (id != screen) return;
-            loading.setText("");
-            Runnable draw = () -> {
-                list.removeAllViews();
-                String wanted = search.getText().toString().trim().toLowerCase(java.util.Locale.FRANCE);
-                for (int i = 0; i < users.length(); i++) {
-                    JSONObject u = users.optJSONObject(i);
-                    if (u == null) continue;
-                    String name = u.optString("pseudo", "Utilisateur"), code = u.optString("code");
-                    if (!(name + " " + code).toLowerCase(java.util.Locale.FRANCE).contains(wanted)) continue;
-                    entry(list, avatar(name.isEmpty() ? "?" : name), name, "ID " + code, () -> showAdminUser(u));
-                }
-                if (list.getChildCount() == 0) text(list, "Aucun utilisateur trouvé.", 14, MUTED);
-            };
-            search.addTextChangedListener(new android.text.TextWatcher() {
-                public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
-                public void onTextChanged(CharSequence c, int a, int b, int d) { draw.run(); }
-                public void afterTextChanged(android.text.Editable e) {}
-            });
+            data[0] = users;
             draw.run();
         });
     }
@@ -848,22 +854,19 @@ public class MainActivity extends Activity {
 
         if (!uid.equals(me)) {
             section(p, "Rôle");
-            button(p, "Promouvoir modérateur", CARD).setOnClickListener(v -> confirm("Promouvoir " + name + " modérateur ?", () -> run(() -> {
-                JSONArray existing = new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + uid, null));
-                if (existing.length() == 0)
-                    return api("POST", "/rest/v1/user_roles", new JSONObject().put("user_id", uid).put("role", "moderator"));
-                return api("PATCH", "/rest/v1/user_roles?user_id=eq." + uid, new JSONObject().put("role", "moderator"));
-            }, x -> toast(name + " est maintenant modérateur"))));
-            button(p, "Retirer le rôle modérateur", CARD).setOnClickListener(v -> confirm("Retirer le rôle de " + name + " ?", () ->
-                run(() -> api("DELETE", "/rest/v1/user_roles?user_id=eq." + uid + "&role=eq.moderator", null),
-                    x -> toast("Rôle modérateur retiré"))));
+            for (boolean on : new boolean[] {true, false}) {
+                String label = on ? "Promouvoir modérateur" : "Retirer le rôle modérateur";
+                button(p, label, CARD).setOnClickListener(v -> confirm(label + " : " + name + " ?", () ->
+                    run(() -> rpc("sychat_set_moderator", new JSONObject().put("p_user", uid).put("p_on", on)),
+                        x -> toast(on ? name + " est maintenant modérateur" : "Rôle modérateur retiré"))));
+            }
         }
 
         section(p, "Badges");
         LinearLayout list = column();
         p.addView(list, new LinearLayout.LayoutParams(-1, -2));
         text(list, "Chargement...", 14, MUTED);
-        run(() -> new JSONArray()
+        cached("badges_" + uid, () -> new JSONArray()
                 .put(new JSONArray(api("GET", "/rest/v1/badge_definitions?select=badge_key,name,description,color&order=name.asc", null)))
                 .put(new JSONArray(api("GET", "/rest/v1/user_badges?select=badge_key&user_id=eq." + uid, null))), data -> {
             if (id != screen) return;
@@ -882,11 +885,19 @@ public class MainActivity extends Activity {
                 b.setMinimumHeight(0);
                 b.setLayoutParams(new LinearLayout.LayoutParams(dp(100), dp(40)));
                 b.setOnClickListener(v -> {
-                    Runnable change = () -> run(() -> got
+                    Runnable change = () -> run(() -> {
+                            try {
+                                return got
                             ? api("DELETE", "/rest/v1/user_badges?user_id=eq." + uid + "&badge_key=eq." + Uri.encode(key), null)
-                            : api("POST", "/rest/v1/user_badges", new JSONObject().put("user_id", uid).put("badge_key", key).put("awarded_by", me)),
-                        x -> { badgeCache = null; toast(got ? "Badge retiré" : "Badge attribué"); if (id == screen) showAdminUser(user); });
-                    if (got) confirm("Retirer le badge " + title + " ?", change); else change.run();
+                            : api("POST", "/rest/v1/user_badges", new JSONObject().put("user_id", uid).put("badge_key", key).put("awarded_by", me));
+                            } catch (Exception e) {
+                                ui.post(() -> { b.setEnabled(true); b.setText(got ? "Retirer" : "Attribuer"); });
+                                throw e;
+                            }
+                        },
+                        x -> { badgeCache = null; memory.remove("badges_" + uid); toast(got ? "Badge retiré" : "Badge attribué"); if (id == screen) showAdminUser(user); });
+                    Runnable start = () -> { b.setEnabled(false); b.setText("..."); change.run(); };
+                    if (got) confirm("Retirer le badge " + title + " ?", start); else start.run();
                 });
             }
         });
@@ -929,7 +940,7 @@ public class MainActivity extends Activity {
         LinearLayout list = column();
         p.addView(list, new LinearLayout.LayoutParams(-1, -2));
         text(list, "Chargement...", 14, MUTED);
-        run(() -> {
+        cached("admin_reports", () -> {
             JSONObject names = new JSONObject();
             JSONArray users = new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo&limit=1000", null));
             for (int i = 0; i < users.length(); i++)
@@ -965,9 +976,17 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1);
                     lp.setMargins(dp(3), 0, dp(3), 0);
                     b.setLayoutParams(lp);
-                    b.setOnClickListener(v -> run(() -> api("PATCH", "/rest/v1/" + table + "?id=eq." + r.optString("id"),
-                            new JSONObject().put("status", status)),
-                        x -> { toast("Signalement mis à jour"); if (id == screen) showAdminReports(true); }));
+                    b.setOnClickListener(v -> {
+                        c.setVisibility(View.GONE);
+                        run(() -> {
+                            try {
+                                return api("PATCH", "/rest/v1/" + table + "?id=eq." + r.optString("id"), new JSONObject().put("status", status));
+                            } catch (Exception e) {
+                                ui.post(() -> c.setVisibility(View.VISIBLE));
+                                throw e;
+                            }
+                        }, x -> { memory.remove("admin_reports"); memory.remove("reports"); toast("Signalement mis à jour"); });
+                    });
                 }
             }
             if (list.getChildCount() == 0) text(list, pending ? "Rien à traiter." : "Aucun signalement traité.", 14, MUTED).setPadding(0, dp(20), 0, 0);
@@ -1021,8 +1040,9 @@ public class MainActivity extends Activity {
         plusLp.topMargin = dp(10);
         plus.setLayoutParams(plusLp);
         plus.setOnClickListener(v -> showGroupActions());
-        run(() -> new JSONArray(rpc("list_groups", new JSONObject())), a -> {
+        cached("groups", () -> new JSONArray(rpc("list_groups", new JSONObject())), a -> {
             if (id != screen) return;
+            list.removeAllViews();
             registerPush();
             if (a.length() == 0) text(list, "Aucun groupe. Crée-en un ou rejoins-en un avec un code.", 14, MUTED).setPadding(0, dp(30), 0, 0);
             // Mes groupes d'abord, puis ceux que je peux rejoindre.
@@ -1504,12 +1524,17 @@ public class MainActivity extends Activity {
     }
 
     private void photo(TextView view, String text) {
-        Bitmap source = bitmap(text);
-        if (source == null) return;
-        Bitmap circle = Bitmap.createBitmap(source.getWidth(), source.getHeight(), Bitmap.Config.ARGB_8888);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setShader(new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-        new Canvas(circle).drawCircle(source.getWidth() / 2f, source.getHeight() / 2f, source.getWidth() / 2f, paint);
+        if (text == null || text.isEmpty() || text.equals("null")) return;
+        Bitmap circle = circles.get(text);
+        if (circle == null) {
+            Bitmap source = bitmap(text);
+            if (source == null) return;
+            circle = Bitmap.createBitmap(source.getWidth(), source.getHeight(), Bitmap.Config.ARGB_8888);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setShader(new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            new Canvas(circle).drawCircle(source.getWidth() / 2f, source.getHeight() / 2f, source.getWidth() / 2f, paint);
+            circles.put(text, circle);
+        }
         view.setText("");
         view.setBackground(new BitmapDrawable(getResources(), circle));
     }
@@ -1564,6 +1589,7 @@ public class MainActivity extends Activity {
     private void logout() {
         prefs.edit().clear().apply();
         if (App.push) com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
+        memory.clear();
         badgeCache = null;
         myPhoto = myName = null;
         online = null;
@@ -1736,6 +1762,18 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Affiche la dernière réponse connue, puis la nouvelle seulement si elle a changé. */
+    private <T> void cached(String key, Job<T> job, Consumer<T> render) {
+        int asked = screen;
+        @SuppressWarnings("unchecked") T old = (T) memory.get(key);
+        String before = old == null ? null : old.toString();
+        if (old != null) render.accept(old);
+        run(job, fresh -> {
+            memory.put(key, fresh);
+            if (asked == screen && !fresh.toString().equals(before)) render.accept(fresh);
+        });
+    }
+
     private String friendly(Exception e) {
         String m = String.valueOf(e.getMessage());
         if (e instanceof java.io.IOException) return "Pas de connexion Internet";
@@ -1753,32 +1791,30 @@ public class MainActivity extends Activity {
         prefs.edit().putString("me", me).putString("refresh", s.getString("refresh_token")).apply();
     }
 
-    private void refresh() throws Exception {
+    /** Un seul renouvellement à la fois, même avec plusieurs requêtes en parallèle. */
+    private synchronized void refresh(String stale) throws Exception {
+        if (token != null && !token.equals(stale)) return;
         JSONObject b = new JSONObject().put("refresh_token", prefs.getString("refresh", ""));
         save(new JSONObject(http("POST", "/auth/v1/token?grant_type=refresh_token", b)));
     }
 
     private String api(String method, String path, JSONObject body) throws Exception {
-        if (token == null) refresh();
-        try {
-            return http(method, path, body);
-        } catch (Exception e) {
-            if (!String.valueOf(e.getMessage()).startsWith("401")) throw e;
-            token = null;
-            refresh();
-            return http(method, path, body);
-        }
+        return call(method, path, body, null);
     }
 
     private String apiUpsert(String path, JSONObject body) throws Exception {
-        if (token == null) refresh();
+        return call("POST", path, body, "resolution=merge-duplicates,return=minimal");
+    }
+
+    private String call(String method, String path, JSONObject body, String prefer) throws Exception {
+        if (token == null) refresh(null);
+        String used = token;
         try {
-            return http("POST", path, body, "resolution=merge-duplicates,return=minimal");
+            return http(method, path, body, prefer);
         } catch (Exception e) {
             if (!String.valueOf(e.getMessage()).startsWith("401")) throw e;
-            token = null;
-            refresh();
-            return http("POST", path, body, "resolution=merge-duplicates,return=minimal");
+            refresh(used);
+            return http(method, path, body, prefer);
         }
     }
 
@@ -1841,8 +1877,16 @@ public class MainActivity extends Activity {
             p.setTranslationX(slide * getResources().getDisplayMetrics().widthPixels);
             p.animate().translationX(0).setDuration(220).start();
             slide = 0;
+        } else {
+            p.setAlpha(.4f);
+            p.animate().alpha(1).setDuration(120).start();
         }
         return p;
+    }
+
+    private android.graphics.drawable.Drawable pressable(int color) {
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x40FFFFFF), round(color), round(WHITE));
     }
 
     private GradientDrawable round(int color) {
@@ -1887,7 +1931,8 @@ public class MainActivity extends Activity {
         b.setMinHeight(dp(48));
         b.setPadding(dp(16), 0, dp(16), 0);
         b.setElevation(0);
-        b.setBackground(round(color));
+        b.setStateListAnimator(null);
+        b.setBackground(pressable(color));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
         lp.topMargin = dp(10);
         p.addView(b, lp);
