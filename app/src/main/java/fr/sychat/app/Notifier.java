@@ -92,7 +92,7 @@ public class Notifier extends JobService {
             prefs.edit().putString("group_" + group, (newest == null ? OffsetDateTime.now() : newest).toString()).apply();
             if (latest == null || group.equals(openId)) continue;
             show(context, group.hashCode(), "groups", "Groupes", g.optString("name", "Groupe"),
-                    private_(prefs, latest.optString("pseudo") + " : " + latest.optString("content")));
+                    private_(prefs, latest.optString("pseudo") + " : " + V20.preview(latest.optString("content"))));
         }
     }
 
@@ -113,7 +113,7 @@ public class Notifier extends JobService {
 
     /** Si l'application est verrouillée, le contenu reste caché. */
     private static String private_(SharedPreferences prefs, String content) {
-        return prefs.contains("pin") || prefs.getBoolean("bio", false) ? "Nouveau message" : content;
+        return prefs.contains("pin") || prefs.getBoolean("bio", false) ? "Nouveau message" : V20.preview(content);
     }
 
     private static void show(Context context, int id, String channel, String channelName, String title, String text) {

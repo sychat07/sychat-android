@@ -35,7 +35,9 @@ public class MainActivity extends Activity {
     static int ORANGE = 0xFF00E676;
     private static final int DARK = 0xFF141414, WHITE = 0xFFEDEDED;
     private SharedPreferences ui_;
-    private boolean picking, pickingBanner;
+    boolean picking;
+    private boolean pickingBanner;
+    private V20 v20;
     private String friendPhoto;
     private Runnable back;
     private final ExecutorService net = Executors.newFixedThreadPool(4);
@@ -51,8 +53,9 @@ public class MainActivity extends Activity {
     private Runnable swipeLeft, swipeRight;
     private GestureDetector gestures;
     private int slide;
-    private volatile String token;
-    private String me, peer, peerName, shown;
+    volatile String token;
+    String me;
+    private String peer, peerName, shown;
     private int screen;
     private Runnable poll;
     private boolean locked;
@@ -98,6 +101,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        v20 = new V20(this);
         prefs = getSharedPreferences("session", MODE_PRIVATE);
         ui_ = getSharedPreferences("ui", MODE_PRIVATE);
         ORANGE = ui_.getInt("accent", 0xFF00E676);
@@ -358,7 +362,7 @@ public class MainActivity extends Activity {
         }).setNegativeButton("Annuler", null).show();
     }
 
-    private void confirm(String question, Runnable yes) {
+    void confirm(String question, Runnable yes) {
         new Popup(this).setMessage(question).setNegativeButton("Annuler", null)
             .setPositiveButton("Oui", (d, w) -> yes.run()).show();
     }
@@ -566,14 +570,14 @@ public class MainActivity extends Activity {
         option(p, "Se déconnecter", () -> confirm("Se déconnecter ?", this::logout));
     }
 
-    private String rpc(String function, JSONObject body) throws Exception {
+    String rpc(String function, JSONObject body) throws Exception {
         return api("POST", "/rest/v1/rpc/" + function, body);
     }
 
 
     private static final int CARD = 0xFF121214, MUTED = 0xFF9A9AA2;
 
-    private TextView text(LinearLayout p, String value, int size, int color) {
+    TextView text(LinearLayout p, String value, int size, int color) {
         TextView t = label(p, value, size, color);
         t.setGravity(Gravity.START);
         return t;
@@ -792,6 +796,7 @@ public class MainActivity extends Activity {
         section(p, "Gestion");
         entry(p, tileIcon("group"), "Utilisateurs", "Profils, rôles et badges", this::showAdminUsers);
         entry(p, tileIcon("flag"), "Signalements", "Lire et traiter les alertes", () -> showAdminReports(true));
+        entry(p, tileIcon("group"), "Boosts", "Modifier le prix mensuel", v20::editPrice);
         // La base refuse de toute façon les données aux non-administrateurs.
         run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
             boolean admin = false;
@@ -861,6 +866,9 @@ public class MainActivity extends Activity {
                         x -> toast(on ? name + " est maintenant modérateur" : "Rôle modérateur retiré"))));
             }
         }
+
+        section(p, "Boosts");
+        button(p, "Abonnement et Boosts", CARD).setOnClickListener(v -> v20.adminUser(uid));
 
         section(p, "Badges");
         LinearLayout list = column();
@@ -1040,7 +1048,19 @@ public class MainActivity extends Activity {
         plusLp.topMargin = dp(10);
         plus.setLayoutParams(plusLp);
         plus.setOnClickListener(v -> showGroupActions());
-        cached("groups", () -> new JSONArray(rpc("list_groups", new JSONObject())), a -> {
+        cached("groups", () -> {
+            JSONArray groups = new JSONArray(rpc("list_groups", new JSONObject()));
+            try {
+                JSONObject styles = new JSONObject(rpc("sychat_group_styles", new JSONObject()));
+                for (int i = 0; i < groups.length(); i++) {
+                    JSONObject g = groups.getJSONObject(i), st = styles.optJSONObject(g.optString("id"));
+                    if (st == null) continue;
+                    if (!st.isNull("name")) g.put("name", st.optString("name"));
+                    if (!st.isNull("avatar")) g.put("style_avatar", st.optString("avatar"));
+                }
+            } catch (Exception ignored) { }
+            return groups;
+        }, a -> {
             if (id != screen) return;
             list.removeAllViews();
             registerPush();
@@ -1053,7 +1073,9 @@ public class MainActivity extends Activity {
                     if (g.optBoolean("joined") != mine) continue;
                     if (!titled) { section(list, mine ? "Mes groupes" : "À rejoindre"); titled = true; }
                     String name = g.optString("name", "Groupe");
-                    entry(list, avatar(name.isEmpty() ? "?" : name), name, g.optBoolean("is_public") ? "Groupe public" : "Groupe privé", () -> {
+                    TextView icon = avatar(name.isEmpty() ? "?" : name);
+                    photo(icon, g.optString("style_avatar"));
+                    entry(list, icon, name, g.optBoolean("is_public") ? "Groupe public" : "Groupe privé", () -> {
                         if (mine) showGroup(g);
                         else run(() -> rpc("join_group", new JSONObject().put("p_code", g.optString("code"))), x -> showGroups());
                     });
@@ -1153,6 +1175,7 @@ public class MainActivity extends Activity {
         backSettings.setOnClickListener(v -> showContacts());
         label(head, "Paramètres", 25, WHITE).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         label(p, "Personnalise ton expérience Sychat.", 14, 0xFF8994A3).setGravity(Gravity.START);
+        option(p, "SyChat Boost", v20::showStatus);
         section(p, "personnalisation");
         option(p, "Thème et couleurs", this::showThemeSettings);
         option(p, "Notifications", () -> {
@@ -1417,15 +1440,27 @@ public class MainActivity extends Activity {
         });
         option(p, owner ? "Supprimer le groupe" : "Quitter le groupe", () -> confirm("Confirmer ?", () ->
             run(() -> rpc("leave_group", new JSONObject().put("p_id", group)), x -> showGroups())));
+        LinearLayout head = column();
+        p.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        v20.info = new JSONObject();
+        Runnable reload = () -> { if (id == screen) { shown = ""; ui.removeCallbacks(poll); poll.run(); } };
+        option(p, "Personnaliser (propriétaire)", () -> v20.groupMenu(group, reload));
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        v20.composer(p, "g_" + group, reload, () -> { push("group", group); reload.run(); });
         EditText input = field(p, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        poll = () -> run(() -> new JSONArray(rpc("group_history", new JSONObject().put("p_id", group))), m -> {
+        poll = () -> run(() -> {
+            v20.loadInfo(group);
+            v20.loadReactions("g_" + group);
+            return new JSONArray(rpc("group_history", new JSONObject().put("p_id", group)));
+        }, m -> {
             if (id != screen) return;
-            if (!m.toString().equals(shown)) {
-                shown = m.toString();
+            String state = m.toString() + v20.reactions + v20.info;
+            if (!state.equals(shown)) {
+                shown = state;
+                v20.header(head);
                 list.removeAllViews();
                 for (int i = m.length() - 1; i >= 0; i--) {
                     JSONObject o = m.optJSONObject(i);
@@ -1434,13 +1469,19 @@ public class MainActivity extends Activity {
                         LinearLayout who = nameLine(list, author, o.optString("pseudo", "Utilisateur"), 13, false);
                         who.setPadding(dp(4), dp(8), 0, 0);
                         who.setOnClickListener(v -> showUser(author, () -> showGroup(g)));
+                        v20.tag(who, author);
                     }
-                    bubble(list, o);
-                    String sender = o.optString("sender_id");
-                    if (!sender.equals(me)) list.getChildAt(list.getChildCount() - 1).setOnLongClickListener(v -> {
-                        memberMenu(group, sender, o.optString("pseudo"), owner);
-                        return true;
-                    });
+                    String pseudo = o.optString("pseudo", "Utilisateur");
+                    boolean manage = v20.info.optBoolean("manage");
+                    Runnable member = author.equals(me) && !manage ? null : () -> {
+                        if (!manage) { memberMenu(group, author, pseudo, owner); return; }
+                        String[] choices = author.equals(me) ? new String[] {"Tag et couleur"} : new String[] {"Tag et couleur", "Modérer"};
+                        new Popup(this).setTitle(pseudo).setItems(choices, (d, w) -> {
+                            if (w == 0) v20.tagMenu(group, author, reload);
+                            else memberMenu(group, author, pseudo, owner);
+                        }).show();
+                    };
+                    v20.bubble(list, o, pseudo, member);
                 }
                 scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
             }
@@ -1450,8 +1491,9 @@ public class MainActivity extends Activity {
         Runnable sendGroupMessage = () -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
-            run(() -> rpc("send_group", new JSONObject().put("p_id", group).put("p_content", text)),
-                x -> { push("group", group); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
+            String content = v20.wrap(text);
+            run(() -> rpc("send_group", new JSONObject().put("p_id", group).put("p_content", content)),
+                x -> { push("group", group); v20.clearReply(); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
         };
         sendOnEnter(input, sendGroupMessage);
         button(p, "Envoyer", ORANGE).setOnClickListener(v -> sendGroupMessage.run());
@@ -1497,6 +1539,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         picking = false;
+        if (v20.onResult(request, result, data)) return;
         if (request != 2 || result != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         String column = pickingBanner ? "banner" : "avatar";
@@ -1662,22 +1705,29 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        int current = screen;
+        Runnable reload = () -> { if (current == screen && poll != null) { shown = ""; ui.removeCallbacks(poll); poll.run(); } };
+        String conv = v20.privateConv(friend);
+        v20.composer(p, conv, reload, () -> { push("to", friend); reload.run(); });
         LinearLayout bar = row(p);
         EditText input = field(p, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         p.removeView(input);
         bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         swipeRight = this::showContacts;
         int id = screen;
-        poll = () -> run(() -> new JSONArray(api("GET", "/rest/v1/messages?select=id,sender_id,content,created_at&order=id.desc&limit=100"
+        poll = () -> run(() -> { v20.loadReactions(conv); return new JSONArray(api("GET", "/rest/v1/messages?select=id,sender_id,content,created_at&order=id.desc&limit=100"
                 + "&created_at=gt." + prefs.getString("cleared_" + friend, "1970-01-01T00:00:00Z")
-                + "&or=(and(sender_id.eq." + me + ",recipient_id.eq." + friend + "),and(sender_id.eq." + friend + ",recipient_id.eq." + me + "))", null)), m -> {
+                + "&or=(and(sender_id.eq." + me + ",recipient_id.eq." + friend + "),and(sender_id.eq." + friend + ",recipient_id.eq." + me + "))", null)); }, m -> {
             if (id != screen) return;
-            String now = m.toString();
+            String now = m.toString() + v20.reactions;
             if (!now.equals(shown)) {
                 shown = now;
                 if (m.length() > 0) prefs.edit().putLong("last", Math.max(prefs.getLong("last", 0), m.optJSONObject(0).optLong("id"))).apply();
                 list.removeAllViews();
-                for (int i = m.length() - 1; i >= 0; i--) bubble(list, m.optJSONObject(i));
+                for (int i = m.length() - 1; i >= 0; i--) {
+                    JSONObject o = m.optJSONObject(i);
+                    v20.bubble(list, o, o.optString("sender_id").equals(me) ? "moi" : friendName, null);
+                }
                 scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
             }
             ui.removeCallbacks(poll);
@@ -1692,8 +1742,9 @@ public class MainActivity extends Activity {
         Runnable sendPrivateMessage = () -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
-            run(() -> api("POST", "/rest/v1/messages", new JSONObject().put("recipient_id", friend).put("content", text)),
-                x -> { push("to", friend); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
+            String content = v20.wrap(text);
+            run(() -> api("POST", "/rest/v1/messages", new JSONObject().put("recipient_id", friend).put("content", content)),
+                x -> { push("to", friend); v20.clearReply(); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
         };
         sendOnEnter(input, sendPrivateMessage);
         send.setOnClickListener(v -> sendPrivateMessage.run());
@@ -1706,24 +1757,6 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
             return null;
         }, x -> { if (id == screen && poll != null) poll.run(); });
-    }
-
-    private void bubble(LinearLayout list, JSONObject m) {
-        boolean own = m.optString("sender_id").equals(me);
-        TextView t = new TextView(this);
-        String time = java.time.OffsetDateTime.parse(m.optString("created_at"))
-                .atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
-        t.setText(m.optString("content") + "   " + time);
-        t.setTextSize(16);
-        t.setTextColor(WHITE);
-        t.setBackground(round(own ? ORANGE : DARK));
-        if (own) t.setTextColor(0xFF000000);
-        t.setPadding(dp(14), dp(9), dp(14), dp(9));
-        t.setMaxWidth(dp(270));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.gravity = own ? Gravity.END : Gravity.START;
-        lp.topMargin = dp(6);
-        list.addView(t, lp);
     }
 
     @Override
@@ -1752,7 +1785,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() { if (back != null) { back.run(); return; } if (me == null) { super.onBackPressed(); return; } if (peer != null) showContacts(); else super.onBackPressed(); }
 
-    private <T> void run(Job<T> job, Consumer<T> done) {
+    <T> void run(Job<T> job, Consumer<T> done) {
         net.execute(() -> {
             try {
                 T result = job.run();
@@ -1802,7 +1835,7 @@ public class MainActivity extends Activity {
         save(new JSONObject(http("POST", "/auth/v1/token?grant_type=refresh_token", b)));
     }
 
-    private String api(String method, String path, JSONObject body) throws Exception {
+    String api(String method, String path, JSONObject body) throws Exception {
         return call(method, path, body, null);
     }
 
@@ -1852,10 +1885,10 @@ public class MainActivity extends Activity {
         return answer;
     }
 
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         return l;
@@ -1893,7 +1926,7 @@ public class MainActivity extends Activity {
                 android.content.res.ColorStateList.valueOf(0x40FFFFFF), round(color), round(WHITE));
     }
 
-    private GradientDrawable round(int color) {
+    GradientDrawable round(int color) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
         d.setCornerRadius(dp(16));
@@ -1940,7 +1973,7 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    private Button button(LinearLayout p, String text, int color) {
+    Button button(LinearLayout p, String text, int color) {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
