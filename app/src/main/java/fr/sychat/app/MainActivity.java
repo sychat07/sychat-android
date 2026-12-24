@@ -135,77 +135,127 @@ public class MainActivity extends Activity {
         peer = null;
         LinearLayout p = page();
         int id = screen;
-        LinearLayout head = row(p);
-        TextView title = new TextView(this);
-        title.setText("Sychat");
-        title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        title.setTextSize(27);
-        title.setLetterSpacing(.02f);
-        title.setTextColor(WHITE);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView settings = new TextView(this);
-        settings.setText("⚙︎");
-        settings.setTextSize(23);
-        settings.setTextColor(0xFFB8C0CC);
-        settings.setGravity(Gravity.CENTER);
-        settings.setBackground(round(DARK));
-        settings.setPadding(dp(13), dp(8), dp(13), dp(8));
-        settings.setOnClickListener(v -> showSettings());
-        head.addView(settings);
+
+        // Header inspiré d'une messagerie minimaliste : profil, marque, recherche.
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(2), 0, dp(14));
+        p.addView(head, new LinearLayout.LayoutParams(-1, dp(58)));
+        TextView myAvatar = avatar("S");
+        myAvatar.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        myAvatar.setOnClickListener(v -> run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code&id=eq." + me, null)), a -> {
+            if (a.length() > 0) showProfile(a.optJSONObject(0).optString("pseudo"), a.optJSONObject(0).optString("code"));
+        }));
+        head.addView(myAvatar);
+        TextView brand = new TextView(this);
+        brand.setText("SYCHAT");
+        brand.setTextSize(25);
+        brand.setLetterSpacing(.08f);
+        brand.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        brand.setTextColor(WHITE);
+        brand.setGravity(Gravity.CENTER);
+        head.addView(brand, new LinearLayout.LayoutParams(0, -1, 1));
+        TextView search = new TextView(this);
+        search.setText("⌕");
+        search.setTextSize(34);
+        search.setTextColor(WHITE);
+        search.setGravity(Gravity.CENTER);
+        search.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(48)));
+        search.setOnClickListener(v -> addFriend());
+        head.addView(search);
+
+        LinearLayout requestBox = column();
+        p.addView(requestBox, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         scroll.addView(list);
         p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout boxes = column();
-        p.addView(boxes, p.indexOfChild(scroll));
+
+        // Bouton flottant centré, comme sur la référence Session.
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setGravity(Gravity.CENTER);
+        bottom.setPadding(0, dp(10), 0, dp(4));
+        p.addView(bottom, new LinearLayout.LayoutParams(-1, dp(78)));
+        TextView plus = new TextView(this);
+        plus.setText("+");
+        plus.setTextSize(38);
+        plus.setTextColor(0xFF07130F);
+        plus.setGravity(Gravity.CENTER);
+        plus.setBackground(round(ORANGE));
+        plus.setElevation(dp(5));
+        bottom.addView(plus, new LinearLayout.LayoutParams(dp(58), dp(58)));
+        plus.setOnClickListener(v -> showQuickActions());
+
         poll = () -> run(() -> new JSONArray(api("POST", "/rest/v1/rpc/message_requests", new JSONObject())), r -> {
             if (id != screen) return;
-            boxes.removeAllViews();
-            for (int i = 0; i < r.length(); i++) request(boxes, r.optJSONObject(i));
+            requestBox.removeAllViews();
+            for (int i = 0; i < r.length(); i++) request(requestBox, r.optJSONObject(i));
             ui.removeCallbacks(poll);
             ui.postDelayed(poll, 5000);
         });
         poll.run();
-        LinearLayout nav = row(p);
-        nav.setBackground(round(DARK));
-        TextView[] tabs = new TextView[4];
-        String[] names = {"＋\nAjouter", "Messages", "Profil", "Groupes"};
-        for (int i = 0; i < 4; i++) {
-            tabs[i] = label(nav, names[i], 12, i == 1 ? ORANGE : 0xFF9AA4B2);
-            tabs[i].setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-            tabs[i].setPadding(0, dp(12), 0, dp(12));
-            tabs[i].setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        tabs[0].setOnClickListener(v -> showQuickActions());
-        tabs[3].setOnClickListener(v -> { slide = 1; showGroups(); });
+
         swipeRight = this::addFriend;
-        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code,avatar&order=pseudo", null)), all -> {
+        run(() -> {
+            JSONArray contacts = new JSONArray(api("GET", "/rest/v1/contacts?select=contact_id&owner_id=eq." + me, null));
+            JSONArray hidden = new JSONArray();
+            try { hidden = new JSONArray(api("GET", "/rest/v1/conversation_hidden?select=other_user_id&user_id=eq." + me, null)); }
+            catch (Exception ignored) { }
+            java.util.HashSet<String> hiddenIds = new java.util.HashSet<>();
+            for (int h = 0; h < hidden.length(); h++) hiddenIds.add(hidden.optJSONObject(h).optString("other_user_id"));
+            JSONArray visibleContacts = new JSONArray();
+            for (int i = 0; i < contacts.length(); i++) {
+                String friendId = contacts.optJSONObject(i).optString("contact_id");
+                if (friendId.isEmpty() || hiddenIds.contains(friendId)) continue;
+                JSONArray profile = new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code,avatar&id=eq." + friendId + "&limit=1", null));
+                if (profile.length() > 0) visibleContacts.put(profile.optJSONObject(0));
+            }
+            return visibleContacts;
+        }, contacts -> {
             if (id != screen) return;
-            for (int i = 0; i < all.length(); i++) {
-                JSONObject o = all.optJSONObject(i);
-                String name = o.optString("pseudo");
-                if (o.optString("id").equals(me)) {
-                    swipeLeft = () -> showProfile(name, o.optString("code"));
-                    tabs[2].setOnClickListener(v -> { slide = 1; swipeLeft.run(); });
-                    continue;
-                }
+            list.removeAllViews();
+            if (contacts.length() == 0) {
+                LinearLayout empty = column();
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(dp(24), dp(90), dp(24), dp(30));
+                label(empty, "Aucune conversation", 20, WHITE);
+                label(empty, "Ajoute tes amis pour commencer à discuter. Seuls tes contacts apparaîtront ici.", 14, 0xFF8994A3);
+                TextView add = label(empty, "Ajouter un contact  +", 15, ORANGE);
+                add.setPadding(0, dp(22), 0, dp(12));
+                add.setOnClickListener(v -> addFriend());
+                list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+                return;
+            }
+            for (int i = 0; i < contacts.length(); i++) {
+                JSONObject o = contacts.optJSONObject(i);
+                if (o == null) continue;
+                String name = o.optString("pseudo", "Utilisateur");
                 String friend = o.optString("id");
-                LinearLayout item = row(list);
-                item.setBackground(round(DARK));
-                item.setPadding(dp(14), dp(14), dp(14), dp(14));
-                TextView face = avatar(name);
-                photo(face, o.optString("avatar"));
-                item.addView(face);
                 String pic = o.optString("avatar");
+                LinearLayout item = new LinearLayout(this);
+                item.setGravity(Gravity.CENTER_VERTICAL);
+                item.setPadding(dp(4), dp(12), dp(4), dp(12));
+                list.addView(item, new LinearLayout.LayoutParams(-1, -2));
+                TextView face = avatar(name);
+                photo(face, pic);
+                item.addView(face);
                 LinearLayout texts = column();
                 texts.setPadding(dp(14), 0, 0, 0);
-                label(texts, name, 17, WHITE).setGravity(Gravity.START);
-                label(texts, "Ouvrir la discussion", 14, 0xFF7F8C99).setGravity(Gravity.START);
+                label(texts, name, 16, WHITE).setGravity(Gravity.START);
+                label(texts, "Ouvrir la discussion", 13, 0xFF8A8A8A).setGravity(Gravity.START);
                 item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+                TextView more = label(item, "⋮", 24, 0xFF9A9A9A);
+                more.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(44)));
+                more.setOnClickListener(v -> chatMenu(v, friend));
                 item.setOnLongClickListener(v -> { chatMenu(v, friend); return true; });
-                item.setOnClickListener(v -> { slide = 1; friendPhoto = pic; showChat(friend, name); });
+                item.setOnClickListener(v -> { friendPhoto = pic; showChat(friend, name); });
+                View line = new View(this);
+                line.setBackgroundColor(0xFF202020);
+                LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(-1, dp(1));
+                lineLp.leftMargin = dp(58);
+                list.addView(line, lineLp);
             }
-            if (list.getChildCount() == 0) label(list, "\nAucun contact.\nAjoute un ami avec son ID.", 15, 0xFF999999);
         });
     }
 
@@ -232,9 +282,15 @@ public class MainActivity extends Activity {
         menu.getMenu().add(0, 2, 0, "Bloquer");
         menu.getMenu().add(0, 3, 0, "Signaler");
         menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 1) confirm("Effacer les messages sur ce téléphone ?", () -> {
-                prefs.edit().putString("cleared_" + friend, java.time.Instant.now().toString()).apply();
-                showContacts();
+            if (item.getItemId() == 1) confirm("Supprimer définitivement cette conversation de ton compte ? Elle ne sera plus visible sur tes appareils. L’autre personne conservera sa copie.", () -> {
+                run(() -> {
+                    String now = java.time.Instant.now().toString();
+                    apiUpsert("/rest/v1/conversation_hidden?on_conflict=user_id,other_user_id",
+                            new JSONObject().put("user_id", me).put("other_user_id", friend).put("hidden_at", now));
+                    prefs.edit().putString("cleared_" + friend, now).apply();
+                    try { rpc("remove_contact", new JSONObject().put("p_id", friend)); } catch (Exception ignored) {}
+                    return null;
+                }, x -> { toast("Conversation supprimée de ton compte"); showContacts(); });
             });
             if (item.getItemId() == 4) confirm("Supprimer ce contact de ta liste ?", () ->
                 run(() -> rpc("remove_contact", new JSONObject().put("p_id", friend)), x -> showContacts()));
@@ -363,8 +419,15 @@ public class MainActivity extends Activity {
         label(p, name, 24, WHITE).setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         label(p, "ID " + code, 13, ORANGE);
         section(p, "badges du profil");
-        LinearLayout badgeRow = row(p);
+        HorizontalScrollView badgeScroll = new HorizontalScrollView(this);
+        badgeScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout badgeRow = new LinearLayout(this);
+        badgeRow.setOrientation(LinearLayout.HORIZONTAL);
         badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+        badgeScroll.addView(badgeRow, new HorizontalScrollView.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams badgeScrollLp = new LinearLayout.LayoutParams(-1, -2);
+        badgeScrollLp.topMargin = dp(8);
+        p.addView(badgeScroll, badgeScrollLp);
         label(badgeRow, "Chargement des distinctions...", 13, 0xFF8994A3).setGravity(Gravity.START);
         run(() -> {
             JSONArray owned = new JSONArray(api("GET", "/rest/v1/user_badges?select=badge_key,awarded_at&user_id=eq." + me + "&order=awarded_at.asc", null));
@@ -690,12 +753,70 @@ public class MainActivity extends Activity {
     }
 
     private void showQuickActions() {
-        new AlertDialog.Builder(this).setTitle("Créer ou rejoindre")
-            .setItems(new String[] {"Nouvelle discussion", "Créer un groupe", "Rejoindre un groupe"}, (d, w) -> {
-                if (w == 0) addFriend();
-                else if (w == 1) createGroup();
-                else joinGroupByCode();
-            }).show();
+        Dialog dialog = new Dialog(this);
+        LinearLayout sheet = column();
+        sheet.setBackground(round(0xFF1B1B1B));
+        sheet.setPadding(dp(22), dp(18), dp(22), dp(24));
+        LinearLayout titleRow = row(sheet);
+        TextView title = label(titleRow, "Démarrer une conversation", 21, WHITE);
+        title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1));
+        TextView close = label(titleRow, "×", 30, 0xFFB8B8B8);
+        close.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(48)));
+        close.setOnClickListener(v -> dialog.dismiss());
+        quickAction(sheet, "▢", "Nouveau message", "Ajouter un contact avec son ID Sychat", () -> { dialog.dismiss(); addFriend(); });
+        quickAction(sheet, "♧", "Créer un groupe", "Lancer une conversation de groupe", () -> { dialog.dismiss(); createGroup(); });
+        quickAction(sheet, "◎", "Rejoindre la communauté", "Entrer le code d’un groupe", () -> { dialog.dismiss(); joinGroupByCode(); });
+        quickAction(sheet, "+", "Inviter un ami", "Partager ton identifiant Sychat", () -> { dialog.dismiss(); showInvite(); });
+        dialog.setContentView(sheet);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams a = w.getAttributes();
+            a.width = WindowManager.LayoutParams.MATCH_PARENT;
+            a.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            a.gravity = Gravity.BOTTOM;
+            a.dimAmount = .62f;
+            w.setAttributes(a);
+        }
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void quickAction(LinearLayout parent, String glyph, String title, String subtitle, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setPadding(0, dp(13), 0, dp(13));
+        parent.addView(item, new LinearLayout.LayoutParams(-1, -2));
+        TextView icon = label(item, glyph, 25, WHITE);
+        icon.setBackground(round(0xFF292929));
+        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout info = column();
+        info.setPadding(dp(16), 0, 0, 0);
+        label(info, title, 16, WHITE).setGravity(Gravity.START);
+        label(info, subtitle, 12, 0xFF999999).setGravity(Gravity.START);
+        item.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        item.setOnClickListener(v -> action.run());
+        View divider = new View(this);
+        divider.setBackgroundColor(0xFF353535);
+        parent.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+    }
+
+    private void showInvite() {
+        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=code&id=eq." + me, null)), a -> {
+            if (a.length() == 0) { toast("Identifiant introuvable"); return; }
+            String code = a.optJSONObject(0).optString("code");
+            new AlertDialog.Builder(this).setTitle("Inviter un ami")
+                .setMessage("Ton identifiant Sychat :\n" + code)
+                .setNegativeButton("Fermer", null)
+                .setPositiveButton("Copier", (d, which) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
+                    toast("Identifiant copié");
+                }).show();
+        });
     }
 
     private void joinGroupByCode() {
@@ -764,21 +885,114 @@ public class MainActivity extends Activity {
 
     private void badgeCard(LinearLayout parent, String name, String desc, String color, String key) {
         int c = parseBadgeColor(color, key);
-        LinearLayout card = column(); card.setGravity(Gravity.CENTER); card.setBackground(round(0xFF1B222D)); card.setPadding(dp(12),dp(12),dp(12),dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.rightMargin=dp(8); parent.addView(card,lp);
-        TextView mark = label(card, badgeMark(key), 21, c); mark.setBackground(round(0x263F8CFF)); mark.setPadding(dp(10),dp(6),dp(10),dp(6));
-        label(card, name, 12, WHITE); if(!desc.isEmpty()) label(card, desc, 10, 0xFF8994A3);
+        LinearLayout card = column();
+        card.setGravity(Gravity.CENTER);
+        card.setBackground(round(0xFF1B2432));
+        card.setPadding(dp(10), dp(10), dp(10), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(142), dp(118));
+        lp.rightMargin = dp(10);
+        parent.addView(card, lp);
+
+        BadgeGlyph mark = new BadgeGlyph(this, key, c);
+        mark.setBackground(round(0xFF26364E));
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(-1, dp(48));
+        card.addView(mark, markLp);
+
+        TextView title = new TextView(this);
+        title.setText(name);
+        title.setTextSize(13);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        title.setTextColor(WHITE);
+        title.setGravity(Gravity.CENTER);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
+        titleLp.topMargin = dp(7);
+        card.addView(title, titleLp);
+
+        TextView description = new TextView(this);
+        description.setText(desc);
+        description.setTextSize(10);
+        description.setTextColor(0xFF9AA7B8);
+        description.setGravity(Gravity.CENTER);
+        description.setMaxLines(2);
+        description.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(description, new LinearLayout.LayoutParams(-1, -2));
     }
+    private final class BadgeGlyph extends View {
+        private final String kind;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int tint;
+        BadgeGlyph(Context context, String kind, int tint) { super(context); this.kind = kind; this.tint = tint; }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float scale = dp(1);
+            paint.setColor(tint); paint.setStyle(Paint.Style.FILL);
+            if ("verified".equals(kind)) {
+                Path shield = new Path();
+                shield.moveTo(cx, cy-dp(15)); shield.lineTo(cx+dp(13), cy-dp(9));
+                shield.lineTo(cx+dp(11), cy+dp(5)); shield.quadTo(cx, cy+dp(20), cx-dp(11), cy+dp(5));
+                shield.lineTo(cx-dp(13), cy-dp(9)); shield.close(); canvas.drawPath(shield, paint);
+                paint.setColor(0xFF101820); paint.setStrokeWidth(dp(2.4)); paint.setStyle(Paint.Style.STROKE);
+                Path tick = new Path(); tick.moveTo(cx-dp(6),cy); tick.lineTo(cx-dp(1),cy+dp(5)); tick.lineTo(cx+dp(7),cy-dp(5)); canvas.drawPath(tick,paint);
+            } else if ("founder".equals(kind)) {
+                Path diamond = new Path(); diamond.moveTo(cx,cy-dp(16)); diamond.lineTo(cx+dp(14),cy); diamond.lineTo(cx,cy+dp(16)); diamond.lineTo(cx-dp(14),cy); diamond.close(); canvas.drawPath(diamond,paint);
+                paint.setColor(0x55FFFFFF); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1.2)); canvas.drawPath(diamond,paint);
+            } else if ("admin".equals(kind)) {
+                Path crown = new Path(); crown.moveTo(cx-dp(16),cy+dp(10)); crown.lineTo(cx-dp(13),cy-dp(8)); crown.lineTo(cx-dp(4),cy+dp(1)); crown.lineTo(cx,cy-dp(13)); crown.lineTo(cx+dp(5),cy+dp(1)); crown.lineTo(cx+dp(14),cy-dp(8)); crown.lineTo(cx+dp(16),cy+dp(10)); crown.close(); canvas.drawPath(crown,paint);
+                canvas.drawRoundRect(cx-dp(15),cy+dp(12),cx+dp(15),cy+dp(16),dp(2),dp(2),paint);
+            } else {
+                Path hex = new Path(); for(int i=0;i<6;i++){ double a=Math.PI/3*i-Math.PI/2; float x=cx+(float)Math.cos(a)*dp(15), y=cy+(float)Math.sin(a)*dp(15); if(i==0)hex.moveTo(x,y);else hex.lineTo(x,y);} hex.close(); canvas.drawPath(hex,paint);
+                paint.setColor(0xFF101820); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(2)); canvas.drawCircle(cx,cy,dp(5),paint);
+            }
+        }
+    }
+
     private int parseBadgeColor(String value, String key) {
         try { if(value != null && value.matches("#?[0-9A-Fa-f]{6,8}")) return android.graphics.Color.parseColor(value.startsWith("#")?value:"#"+value); } catch(Exception ignored) {}
         if("admin".equals(key)) return 0xFFFFC857; if("founder".equals(key)) return 0xFFB58CFF; if("verified".equals(key)) return 0xFF55B7FF; if("moderator".equals(key)) return 0xFF55D6A0; return ORANGE;
     }
-    private String badgeMark(String key) { if("admin".equals(key)) return "✦"; if("founder".equals(key)) return "◆"; if("verified".equals(key)) return "✓"; if("moderator".equals(key)) return "⬡"; return "★"; }
     private void statTile(LinearLayout parent, String value, String title) {
         LinearLayout tile=column(); tile.setBackground(round(0xFF1A222D)); tile.setPadding(dp(12),dp(12),dp(12),dp(12)); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.rightMargin=dp(8);parent.addView(tile,lp);label(tile,value,22,ORANGE);label(tile,title,9,0xFF9AA4B2);
     }
     private void adminTile(LinearLayout parent, String title, String subtitle, String mark, Runnable action) {
-        LinearLayout tile=row(parent);tile.setBackground(round(0xFF1A222D));tile.setPadding(dp(15),dp(14),dp(15),dp(14));TextView icon=label(tile,mark,22,ORANGE);icon.setLayoutParams(new LinearLayout.LayoutParams(dp(42),dp(42)));LinearLayout info=column();info.setPadding(dp(12),0,0,0);label(info,title,16,WHITE).setGravity(Gravity.START);label(info,subtitle,12,0xFF8994A3).setGravity(Gravity.START);tile.addView(info,new LinearLayout.LayoutParams(0,-2,1));label(tile,"›",25,0xFF8994A3);tile.setOnClickListener(v->action.run());
+        LinearLayout tile = row(parent);
+        tile.setBackground(round(0xFF1A222D));
+        tile.setPadding(dp(16), dp(16), dp(16), dp(16));
+        tile.setMinimumHeight(dp(82));
+
+        TextView icon = new TextView(this);
+        icon.setText(mark);
+        icon.setTextSize(18);
+        icon.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        icon.setTextColor(ORANGE);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(round(0xFF26364E));
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+        LinearLayout info = column();
+        info.setPadding(dp(14), 0, dp(8), 0);
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextSize(16);
+        heading.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        heading.setTextColor(WHITE);
+        info.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+        TextView detail = new TextView(this);
+        detail.setText(subtitle);
+        detail.setTextSize(12);
+        detail.setTextColor(0xFF8994A3);
+        info.addView(detail, new LinearLayout.LayoutParams(-1, -2));
+        tile.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextSize(27);
+        arrow.setTextColor(0xFF9AA4B2);
+        arrow.setGravity(Gravity.CENTER);
+        tile.addView(arrow, new LinearLayout.LayoutParams(dp(24), -1));
+        tile.setOnClickListener(v -> action.run());
     }
 
     private void createGroup() {
@@ -854,14 +1068,22 @@ public class MainActivity extends Activity {
     }
 
     private void section(LinearLayout p, String title) {
-        TextView t = label(p, "\n// " + title, 13, 0xFF777777);
-        t.setGravity(Gravity.START);
+        TextView t = new TextView(this);
+        t.setText(title.toUpperCase(java.util.Locale.FRANCE));
+        t.setTextSize(11);
+        t.setLetterSpacing(0.08f);
+        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        t.setTextColor(0xFF8290A2);
+        t.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        t.setPadding(dp(2), dp(20), 0, dp(8));
+        p.addView(t, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void option(LinearLayout p, String text, Runnable action) {
-        Button b = button(p, text + "  >", DARK);
-        b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(16), 0, dp(16), 0);
+        Button b = button(p, text + "     ›", DARK);
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setPadding(dp(18), 0, dp(16), 0);
+        b.setTextSize(15);
         b.setOnClickListener(v -> action.run());
     }
 
@@ -1036,7 +1258,15 @@ public class MainActivity extends Activity {
             run(() -> api("POST", "/rest/v1/messages", new JSONObject().put("recipient_id", friend).put("content", text)),
                 x -> { input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
         });
-        poll.run();
+        run(() -> {
+            try {
+                JSONArray hidden = new JSONArray(api("GET", "/rest/v1/conversation_hidden?select=hidden_at&user_id=eq." + me
+                        + "&other_user_id=eq." + friend + "&limit=1", null));
+                if (hidden.length() > 0) prefs.edit().putString("cleared_" + friend,
+                        hidden.optJSONObject(0).optString("hidden_at", "1970-01-01T00:00:00Z")).apply();
+            } catch (Exception ignored) { }
+            return null;
+        }, x -> { if (id == screen && poll != null) poll.run(); });
     }
 
     private void bubble(LinearLayout list, JSONObject m) {
@@ -1124,12 +1354,29 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String apiUpsert(String path, JSONObject body) throws Exception {
+        if (token == null) refresh();
+        try {
+            return http("POST", path, body, "resolution=merge-duplicates,return=minimal");
+        } catch (Exception e) {
+            if (!String.valueOf(e.getMessage()).startsWith("401")) throw e;
+            token = null;
+            refresh();
+            return http("POST", path, body, "resolution=merge-duplicates,return=minimal");
+        }
+    }
+
     private String http(String method, String path, JSONObject body) throws Exception {
+        return http(method, path, body, null);
+    }
+
+    private String http(String method, String path, JSONObject body, String prefer) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(BASE + path).openConnection();
         c.setRequestMethod(method);
         c.setConnectTimeout(15000);
         c.setReadTimeout(15000);
         c.setRequestProperty("apikey", KEY);
+        if (prefer != null) c.setRequestProperty("Prefer", prefer);
         if (token != null && !path.startsWith("/auth/")) c.setRequestProperty("Authorization", "Bearer " + token);
         if (body != null) {
             c.setDoOutput(true);
@@ -1183,7 +1430,7 @@ public class MainActivity extends Activity {
     private GradientDrawable round(int color) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
-        d.setCornerRadius(dp(12));
+        d.setCornerRadius(dp(16));
         return d;
     }
 
@@ -1216,9 +1463,14 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextColor(color == ORANGE ? 0xFF000000 : WHITE);
+        b.setTextColor(color == ORANGE ? 0xFF07120D : WHITE);
+        b.setTextSize(15);
+        b.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        b.setMinHeight(dp(48));
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setElevation(0);
         b.setBackground(round(color));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(52));
         lp.topMargin = dp(10);
         p.addView(b, lp);
         return b;

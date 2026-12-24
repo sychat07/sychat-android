@@ -1,0 +1,19 @@
+Sychat v15 - liste de contacts et interface
+
+Modifications :
+- L'accueil affiche uniquement les profils présents dans la table contacts pour le compte connecté.
+- Les profils masqués via conversation_hidden restent masqués même si le contact est ajouté à nouveau.
+- L'accueil adopte une présentation sombre minimaliste : marque centrée, avatar de profil, recherche, liste épurée et bouton + flottant.
+- Le bouton + ouvre une feuille d'actions personnalisée : nouveau message, créer un groupe, rejoindre un groupe, inviter un ami.
+- Les badges utilisent des dessins vectoriels Canvas (bouclier, diamant, couronne, hexagone) au lieu de glyphes/emoji, et des cartes de dimensions fixes.
+
+Suppression des conversations :
+- La suppression crée/conserve une entrée conversation_hidden pour le compte connecté et retire le contact via le RPC existant.
+- Cela masque durablement la conversation pour ce compte et ses appareils tant que l'entrée conversation_hidden existe.
+- Cela ne détruit PAS les lignes de messages partagées dans Supabase et ne supprime PAS la copie de l'autre participant. Une suppression physique globale nécessiterait un flux serveur/RPC avec règles et confirmation dédiées.
+
+À vérifier après déploiement :
+- Exécuter le build GitHub Actions.
+- Tester l'affichage des contacts, l'ajout, les demandes de contact et les groupes.
+- Tester les badges avec les définitions présentes dans badge_definitions.
+- La compilation Android complète n'a pas été exécutée dans cet environnement.

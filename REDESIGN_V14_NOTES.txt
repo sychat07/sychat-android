@@ -1,0 +1,14 @@
+Sychat v14 - UI fixes and conversation removal
+
+- Profile badges are now displayed in a horizontal strip with fixed-size cards to prevent narrow vertical text and overflow.
+- Admin navigation tiles now use explicit child widths and heights, fixing the oversized empty tile layout.
+- Deleting a conversation writes a server-side hidden marker for the signed-in user and removes it from that user's conversation list on their devices.
+- Re-adding the same account clears that hidden marker.
+
+IMPORTANT - Supabase setup:
+Run SUPABASE_CONVERSATION_DELETE.sql once in Supabase SQL Editor before testing the delete-conversation action.
+The deletion is for the current user's account only. The other participant retains their copy; this does not erase their messages or claim to delete both sides.
+
+Build note:
+The project archive was structurally checked, but an Android Gradle build was not run in this environment.
+- Section labels no longer show developer-style // prefixes; section headers, buttons, and cards now share cleaner typography, spacing, and rounded surfaces.
