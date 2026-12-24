@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     private int screen;
     private Runnable poll;
     private boolean locked;
+    private CancellationSignal fingerprint;
 
     interface Job<T> { T run() throws Exception; }
 
@@ -79,7 +80,7 @@ public class MainActivity extends Activity {
         JobScheduler jobs = getSystemService(JobScheduler.class);
         if (jobs.getPendingJob(1) == null) jobs.schedule(new JobInfo.Builder(1, new ComponentName(this, Notifier.class))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15 * 60 * 1000).build());
-        locked = prefs.contains("pin");
+        locked = hasLock();
         if (me == null) showLogin(); else showContacts();
     }
 
@@ -155,14 +156,9 @@ public class MainActivity extends Activity {
         brand.setTextColor(WHITE);
         brand.setGravity(Gravity.CENTER);
         head.addView(brand, new LinearLayout.LayoutParams(0, -1, 1));
-        TextView search = new TextView(this);
-        search.setText("⌕");
-        search.setTextSize(34);
-        search.setTextColor(WHITE);
-        search.setGravity(Gravity.CENTER);
-        search.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(48)));
+        IconView search = new IconView(this, "search", WHITE);
         search.setOnClickListener(v -> addFriend());
-        head.addView(search);
+        head.addView(search, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         LinearLayout requestBox = column();
         p.addView(requestBox, new LinearLayout.LayoutParams(-1, -2));
@@ -196,8 +192,7 @@ public class MainActivity extends Activity {
         });
         poll.run();
 
-        swipeRight = this::addFriend;
-        run(() -> {
+                run(() -> {
             JSONArray contacts = new JSONArray(api("GET", "/rest/v1/contacts?select=contact_id&owner_id=eq." + me, null));
             JSONArray hidden = new JSONArray();
             try { hidden = new JSONArray(api("GET", "/rest/v1/conversation_hidden?select=other_user_id&user_id=eq." + me, null)); }
@@ -245,8 +240,8 @@ public class MainActivity extends Activity {
                 label(texts, name, 16, WHITE).setGravity(Gravity.START);
                 label(texts, "Ouvrir la discussion", 13, 0xFF8A8A8A).setGravity(Gravity.START);
                 item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-                TextView more = label(item, "⋮", 24, 0xFF9A9A9A);
-                more.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(44)));
+                IconView more = new IconView(this, "more", 0xFF9A9A9A);
+                item.addView(more, new LinearLayout.LayoutParams(dp(34), dp(44)));
                 more.setOnClickListener(v -> chatMenu(v, friend));
                 item.setOnLongClickListener(v -> { chatMenu(v, friend); return true; });
                 item.setOnClickListener(v -> { friendPhoto = pic; showChat(friend, name); });
@@ -390,7 +385,7 @@ public class MainActivity extends Activity {
     private void showProfile(String name, String code) {
         LinearLayout p = column();
         LinearLayout outer = page();
-        swipeRight = this::showContacts;
+        back = this::showContacts;
         int id = screen;
         ScrollView scroll = new ScrollView(this);
         scroll.addView(p);
@@ -402,10 +397,10 @@ public class MainActivity extends Activity {
         TextView profileHeadTitle = label(profileHead, "PROFIL", 12, 0xFF8994A3);
         profileHeadTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         profileHeadTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        TextView profileSettings = label(profileHead, "⚙︎", 21, 0xFFB8C0CC);
-        profileSettings.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        IconView profileSettings = new IconView(this, "settings", WHITE);
         profileSettings.setBackground(round(DARK));
         profileSettings.setOnClickListener(v -> showSettings());
+        profileHead.addView(profileSettings, new LinearLayout.LayoutParams(dp(44), dp(44)));
         ImageView banner = new ImageView(this);
         banner.setScaleType(ImageView.ScaleType.CENTER_CROP);
         banner.setBackground(round(DARK));
@@ -419,16 +414,9 @@ public class MainActivity extends Activity {
         label(p, name, 24, WHITE).setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         label(p, "ID " + code, 13, ORANGE);
         section(p, "badges du profil");
-        HorizontalScrollView badgeScroll = new HorizontalScrollView(this);
-        badgeScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout badgeRow = new LinearLayout(this);
-        badgeRow.setOrientation(LinearLayout.HORIZONTAL);
-        badgeRow.setGravity(Gravity.CENTER_VERTICAL);
-        badgeScroll.addView(badgeRow, new HorizontalScrollView.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams badgeScrollLp = new LinearLayout.LayoutParams(-1, -2);
-        badgeScrollLp.topMargin = dp(8);
-        p.addView(badgeScroll, badgeScrollLp);
-        label(badgeRow, "Chargement des distinctions...", 13, 0xFF8994A3).setGravity(Gravity.START);
+        LinearLayout badgeRow = column();
+        p.addView(badgeRow, new LinearLayout.LayoutParams(-1, -2));
+        label(badgeRow, "Chargement des badges...", 13, 0xFF8994A3).setGravity(Gravity.START);
         run(() -> {
             JSONArray owned = new JSONArray(api("GET", "/rest/v1/user_badges?select=badge_key,awarded_at&user_id=eq." + me + "&order=awarded_at.asc", null));
             JSONArray defs = new JSONArray(api("GET", "/rest/v1/badge_definitions?select=badge_key,name,description,color", null));
@@ -523,168 +511,280 @@ public class MainActivity extends Activity {
     }
 
 
+    private static final int CARD = 0xFF121214, MUTED = 0xFF9A9AA2;
+
+    private TextView text(LinearLayout p, String value, int size, int color) {
+        TextView t = label(p, value, size, color);
+        t.setGravity(Gravity.START);
+        return t;
+    }
+
+    private void bold(TextView t) {
+        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout c = column();
+        c.setBackground(round(CARD));
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(10);
+        parent.addView(c, lp);
+        return c;
+    }
+
+    /** En-tête fixe (retour + titre) puis contenu défilant. */
+    private LinearLayout adminPage(String title, Runnable previous) {
+        LinearLayout p = page();
+        back = previous;
+        LinearLayout head = row(p);
+        IconView arrow = new IconView(this, "back", WHITE);
+        arrow.setBackground(round(CARD));
+        arrow.setOnClickListener(v -> previous.run());
+        head.addView(arrow, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView t = label(head, title, 22, WHITE);
+        bold(t);
+        t.setPadding(dp(14), 0, 0, 0);
+        LinearLayout content = column();
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(content);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1);
+        lp.topMargin = dp(8);
+        p.addView(scroll, lp);
+        return content;
+    }
+
+    private LinearLayout entry(LinearLayout parent, View lead, String title, String subtitle, Runnable action) {
+        LinearLayout c = card(parent);
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.addView(lead, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout info = column();
+        info.setPadding(dp(14), 0, dp(8), 0);
+        bold(text(info, title, 16, WHITE));
+        text(info, subtitle, 13, MUTED);
+        c.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        if (action != null) {
+            c.addView(new IconView(this, "chevron", MUTED), new LinearLayout.LayoutParams(dp(24), dp(24)));
+            c.setOnClickListener(v -> action.run());
+        }
+        return c;
+    }
+
+    private View tileIcon(String kind) {
+        IconView i = new IconView(this, kind, ORANGE);
+        i.setBackground(round(0xFF1E1E22));
+        return i;
+    }
+
+    private TextView stat(LinearLayout parent, String title, int leftMargin) {
+        LinearLayout c = column();
+        c.setBackground(round(CARD));
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.leftMargin = leftMargin;
+        parent.addView(c, lp);
+        TextView value = text(c, "...", 28, WHITE);
+        bold(value);
+        text(c, title, 13, MUTED);
+        return value;
+    }
+
     private void showAdminPanel() {
+        int asked = screen;
         run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
+            if (asked != screen) return;
             boolean admin = false;
             for (int i = 0; i < roles.length(); i++)
                 if ("admin".equals(roles.optJSONObject(i).optString("role"))) admin = true;
             if (!admin) { toast("Accès administrateur refusé"); return; }
-            LinearLayout p = page();
-            LinearLayout top = row(p);
-            TextView backAdmin = label(top, "‹", 30, WHITE);
-            backAdmin.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
-            backAdmin.setOnClickListener(v -> showContacts());
-            label(p, "CENTRE DE CONTRÔLE", 11, ORANGE).setGravity(Gravity.START);
-            TextView adminTitle = label(p, "Administration", 29, WHITE);
-            adminTitle.setGravity(Gravity.START);
-            adminTitle.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-            label(p, "Gestion et modération de la communauté", 14, 0xFF8994A3).setGravity(Gravity.START);
+            LinearLayout p = adminPage("Administration", this::showContacts);
+            int id = screen;
             LinearLayout stats = row(p);
-            statTile(stats, "01", "UTILISATEURS");
-            statTile(stats, "02", "SIGNALEMENTS");
-            section(p, "outils de gestion");
-            adminTile(p, "Utilisateurs", "Rôles, informations et distinctions", "01", this::showAdminUsers);
-            adminTile(p, "Signalements", "Consulter et traiter les alertes", "02", this::showAdminReports);
-            adminTile(p, "Actualiser", "Recharger les données", "↻", this::showAdminPanel);
+            TextView users = stat(stats, "Utilisateurs", 0);
+            TextView open = stat(stats, "Signalements à traiter", dp(10));
+            section(p, "Gestion");
+            entry(p, tileIcon("group"), "Utilisateurs", "Profils, rôles et badges", this::showAdminUsers);
+            entry(p, tileIcon("flag"), "Signalements", "Lire et traiter les alertes", () -> showAdminReports(true));
+            run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=id&limit=1000", null)), a -> {
+                if (id == screen) users.setText(String.valueOf(a.length()));
+            });
+            run(this::loadReports, a -> {
+                if (id != screen) return;
+                int count = 0;
+                for (int i = 0; i < a.length(); i++) if (isPending(a.optJSONObject(i))) count++;
+                open.setText(String.valueOf(count));
+            });
         });
     }
 
     private void showAdminUsers() {
-        LinearLayout p = page();
-        button(p, "< administration", DARK).setOnClickListener(v -> showAdminPanel());
-        label(p, "Utilisateurs", 24, WHITE);
+        LinearLayout p = adminPage("Utilisateurs", this::showAdminPanel);
+        int id = screen;
+        EditText search = field(p, "Rechercher un pseudo ou un ID", InputType.TYPE_CLASS_TEXT);
         LinearLayout list = column();
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        p.addView(list, new LinearLayout.LayoutParams(-1, -2));
+        TextView loading = text(list, "Chargement...", 14, MUTED);
         run(() -> new JSONArray(api("GET",
                 "/rest/v1/profiles?select=id,pseudo,code,bio&order=pseudo.asc&limit=200", null)), users -> {
-            if (users.length() == 0) {
-                label(list, "Aucun utilisateur trouvé.", 15, 0xFF999999);
-                return;
-            }
-            for (int i = 0; i < users.length(); i++) {
-                JSONObject u = users.optJSONObject(i);
-                if (u == null) continue;
-                String name = u.optString("pseudo", "Utilisateur");
-                LinearLayout userCard = row(list);
-                userCard.setBackground(round(0xFF171D25));
-                userCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-                TextView avatar = avatar(name);
-                userCard.addView(avatar);
-                LinearLayout info = column();
-                info.setPadding(dp(12), 0, 0, 0);
-                label(info, name, 15, WHITE).setGravity(Gravity.START);
-                label(info, "ID " + u.optString("code"), 12, 0xFF8994A3).setGravity(Gravity.START);
-                userCard.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-                label(userCard, "•••", 18, ORANGE);
-                userCard.setOnClickListener(v -> adminUserMenu(u));
-            }
+            if (id != screen) return;
+            loading.setText("");
+            Runnable draw = () -> {
+                list.removeAllViews();
+                String wanted = search.getText().toString().trim().toLowerCase(java.util.Locale.FRANCE);
+                for (int i = 0; i < users.length(); i++) {
+                    JSONObject u = users.optJSONObject(i);
+                    if (u == null) continue;
+                    String name = u.optString("pseudo", "Utilisateur"), code = u.optString("code");
+                    if (!(name + " " + code).toLowerCase(java.util.Locale.FRANCE).contains(wanted)) continue;
+                    entry(list, avatar(name.isEmpty() ? "?" : name), name, "ID " + code, () -> showAdminUser(u));
+                }
+                if (list.getChildCount() == 0) text(list, "Aucun utilisateur trouvé.", 14, MUTED);
+            };
+            search.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+                public void onTextChanged(CharSequence c, int a, int b, int d) { draw.run(); }
+                public void afterTextChanged(android.text.Editable e) {}
+            });
+            draw.run();
         });
     }
 
-    private void adminUserMenu(JSONObject user) {
-        String id = user.optString("id");
-        String name = user.optString("pseudo", "Utilisateur");
-        if (id.isEmpty()) return;
-        String[] actions = {"Voir les informations", "Promouvoir modérateur", "Retirer le rôle modérateur", "Attribuer un badge"};
-        new AlertDialog.Builder(this).setTitle(name).setItems(actions, (d, which) -> {
-            if (which == 0) {
-                new AlertDialog.Builder(this).setTitle(name)
-                    .setMessage("ID : " + id + "\nCode : " + user.optString("code")
-                        + "\nBio : " + user.optString("bio"))
-                    .setPositiveButton("Fermer", null).show();
-            } else if (which == 1) {
-                if (id.equals(me)) { toast("Tu es déjà administrateur"); return; }
-                run(() -> {
-                    JSONArray existing = new JSONArray(api("GET",
-                        "/rest/v1/user_roles?select=role&user_id=eq." + id, null));
-                    if (existing.length() == 0)
-                        return api("POST", "/rest/v1/user_roles",
-                            new JSONObject().put("user_id", id).put("role", "moderator"));
-                    return api("PATCH", "/rest/v1/user_roles?user_id=eq." + id,
-                        new JSONObject().put("role", "moderator"));
-                }, x -> { toast(name + " est maintenant modérateur"); showAdminUsers(); });
-            } else if (which == 2) {
-                run(() -> api("DELETE", "/rest/v1/user_roles?user_id=eq." + id + "&role=eq.moderator", null),
-                    x -> { toast("Rôle modérateur retiré"); showAdminUsers(); });
-            } else if (which == 3) {
-                adminAssignBadge(id, name);
-            }
-        }).show();
-    }
+    private void showAdminUser(JSONObject user) {
+        String uid = user.optString("id"), name = user.optString("pseudo", "Utilisateur");
+        if (uid.isEmpty()) return;
+        LinearLayout p = adminPage("Fiche utilisateur", this::showAdminUsers);
+        int id = screen;
+        String bio = user.isNull("bio") ? "" : user.optString("bio");
+        entry(p, avatar(name.isEmpty() ? "?" : name), name, "ID " + user.optString("code"), null);
+        if (!bio.isEmpty()) text(card(p), bio, 14, WHITE);
 
-    private void adminAssignBadge(String userId, String name) {
-        run(() -> new JSONArray(api("GET",
-                "/rest/v1/badge_definitions?select=badge_key,name,description&order=name.asc", null)), badges -> {
-            if (badges.length() == 0) { toast("Aucun badge disponible"); return; }
-            String[] labels = new String[badges.length()];
-            for (int i = 0; i < badges.length(); i++) {
-                JSONObject b = badges.optJSONObject(i);
-                labels[i] = b.optString("name") + "  ·  " + b.optString("description");
-            }
-            new AlertDialog.Builder(this).setTitle("Badge pour " + name).setItems(labels, (d, w) -> {
-                String key = badges.optJSONObject(w).optString("badge_key");
-                run(() -> {
-                    JSONArray existing = new JSONArray(api("GET", "/rest/v1/user_badges?select=badge_key"
-                        + "&user_id=eq." + userId + "&badge_key=eq." + key, null));
-                    if (existing.length() > 0) return "";
-                    return api("POST", "/rest/v1/user_badges",
-                        new JSONObject().put("user_id", userId).put("badge_key", key).put("awarded_by", me));
-                }, x -> toast("Badge attribué à " + name));
-            }).setNegativeButton("Annuler", null).show();
-        });
-    }
+        if (!uid.equals(me)) {
+            section(p, "Rôle");
+            button(p, "Promouvoir modérateur", CARD).setOnClickListener(v -> confirm("Promouvoir " + name + " modérateur ?", () -> run(() -> {
+                JSONArray existing = new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + uid, null));
+                if (existing.length() == 0)
+                    return api("POST", "/rest/v1/user_roles", new JSONObject().put("user_id", uid).put("role", "moderator"));
+                return api("PATCH", "/rest/v1/user_roles?user_id=eq." + uid, new JSONObject().put("role", "moderator"));
+            }, x -> toast(name + " est maintenant modérateur"))));
+            button(p, "Retirer le rôle modérateur", CARD).setOnClickListener(v -> confirm("Retirer le rôle de " + name + " ?", () ->
+                run(() -> api("DELETE", "/rest/v1/user_roles?user_id=eq." + uid + "&role=eq.moderator", null),
+                    x -> toast("Rôle modérateur retiré"))));
+        }
 
-    private void showAdminReports() {
-        LinearLayout p = page();
-        button(p, "< administration", DARK).setOnClickListener(v -> showAdminPanel());
-        label(p, "Signalements", 24, WHITE);
+        section(p, "Badges");
         LinearLayout list = column();
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        label(list, "Signalements classiques", 17, ORANGE);
-        run(() -> new JSONArray(api("GET",
-                "/rest/v1/reports?select=id,reporter_id,reported_id,reason,created_at&order=created_at.desc&limit=100", null)), old -> {
-            if (old.length() == 0) label(list, "Aucun signalement classique.", 14, 0xFF999999);
-            for (int i = 0; i < old.length(); i++) {
-                JSONObject r = old.optJSONObject(i);
-                if (r == null) continue;
-                String reason = r.optString("reason", "Sans motif");
-                option(list, reason + "  ·  " + r.optString("reported_id"), () ->
-                    new AlertDialog.Builder(this).setTitle("Signalement")
-                        .setMessage("Motif : " + reason + "\nAuteur : " + r.optString("reporter_id")
-                            + "\nUtilisateur signalé : " + r.optString("reported_id"))
-                        .setPositiveButton("Fermer", null).show());
+        p.addView(list, new LinearLayout.LayoutParams(-1, -2));
+        text(list, "Chargement...", 14, MUTED);
+        run(() -> new JSONArray()
+                .put(new JSONArray(api("GET", "/rest/v1/badge_definitions?select=badge_key,name,description,color&order=name.asc", null)))
+                .put(new JSONArray(api("GET", "/rest/v1/user_badges?select=badge_key&user_id=eq." + uid, null))), data -> {
+            if (id != screen) return;
+            list.removeAllViews();
+            JSONArray defs = data.optJSONArray(0), owned = data.optJSONArray(1);
+            java.util.HashSet<String> has = new java.util.HashSet<>();
+            for (int i = 0; i < owned.length(); i++) has.add(owned.optJSONObject(i).optString("badge_key"));
+            if (defs.length() == 0) text(list, "Aucun badge disponible.", 14, MUTED);
+            for (int i = 0; i < defs.length(); i++) {
+                JSONObject d = defs.optJSONObject(i);
+                String key = d.optString("badge_key"), title = d.optString("name");
+                boolean got = has.contains(key);
+                LinearLayout c = badgeCard(list, title, d.optString("description"), d.optString("color"), key);
+                Button b = button(c, got ? "Retirer" : "Attribuer", got ? 0xFF26262B : ORANGE);
+                b.setMinHeight(0);
+                b.setMinimumHeight(0);
+                b.setLayoutParams(new LinearLayout.LayoutParams(dp(100), dp(40)));
+                b.setOnClickListener(v -> {
+                    Runnable change = () -> run(() -> got
+                            ? api("DELETE", "/rest/v1/user_badges?user_id=eq." + uid + "&badge_key=eq." + Uri.encode(key), null)
+                            : api("POST", "/rest/v1/user_badges", new JSONObject().put("user_id", uid).put("badge_key", key).put("awarded_by", me)),
+                        x -> { toast(got ? "Badge retiré" : "Badge attribué"); if (id == screen) showAdminUser(user); });
+                    if (got) confirm("Retirer le badge " + title + " ?", change); else change.run();
+                });
             }
         });
-        label(list, "\nSignalements détaillés", 17, ORANGE);
-        run(() -> new JSONArray(api("GET",
-                "/rest/v1/sychat_reports?select=id,reporter_id,reported_user_id,reason,details,status,created_at&order=created_at.desc&limit=100", null)), reports -> {
-            if (reports.length() == 0) label(list, "Aucun signalement détaillé.", 14, 0xFF999999);
+    }
+
+    private boolean isPending(JSONObject r) {
+        String status = r.optString("status", "pending");
+        return status.equals("pending") || status.equals("null") || status.isEmpty();
+    }
+
+    /** Réunit les deux tables de signalements, du plus récent au plus ancien. */
+    private JSONArray loadReports() throws Exception {
+        java.util.ArrayList<JSONObject> all = new java.util.ArrayList<>();
+        for (String table : new String[] {"reports", "sychat_reports"}) {
+            JSONArray a;
+            try {
+                a = new JSONArray(api("GET", "/rest/v1/" + table + "?select=*&order=created_at.desc&limit=100", null));
+            } catch (Exception e) {
+                // La table sychat_reports est facultative.
+                if (table.equals("sychat_reports") && String.valueOf(e.getMessage()).startsWith("404")) continue;
+                throw e;
+            }
+            for (int i = 0; i < a.length(); i++) all.add(a.getJSONObject(i).put("source", table));
+        }
+        all.sort((x, y) -> y.optString("created_at").compareTo(x.optString("created_at")));
+        return new JSONArray(all);
+    }
+
+    private void showAdminReports(boolean pending) {
+        LinearLayout p = adminPage("Signalements", this::showAdminPanel);
+        int id = screen;
+        LinearLayout tabs = row(p);
+        for (boolean tab : new boolean[] {true, false}) {
+            Button b = button(tabs, tab ? "À traiter" : "Traités", tab == pending ? ORANGE : CARD);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(v -> showAdminReports(tab));
+        }
+        LinearLayout list = column();
+        p.addView(list, new LinearLayout.LayoutParams(-1, -2));
+        text(list, "Chargement...", 14, MUTED);
+        run(() -> {
+            JSONObject names = new JSONObject();
+            JSONArray users = new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo&limit=1000", null));
+            for (int i = 0; i < users.length(); i++)
+                names.put(users.getJSONObject(i).getString("id"), users.getJSONObject(i).optString("pseudo"));
+            return new JSONArray().put(loadReports()).put(names);
+        }, data -> {
+            if (id != screen) return;
+            list.removeAllViews();
+            JSONArray reports = data.optJSONArray(0);
+            JSONObject names = data.optJSONObject(1);
             for (int i = 0; i < reports.length(); i++) {
                 JSONObject r = reports.optJSONObject(i);
-                if (r == null) continue;
-                String reportId = r.optString("id");
-                String reason = r.optString("reason", "Sans motif");
-                String status = r.optString("status", "pending");
-                option(list, "[" + status + "] " + reason, () ->
-                    new AlertDialog.Builder(this).setTitle("Signalement")
-                        .setMessage("Motif : " + reason + "\nDétails : " + r.optString("details")
-                            + "\nAuteur : " + r.optString("reporter_id")
-                            + "\nUtilisateur signalé : " + r.optString("reported_user_id")
-                            + "\nStatut : " + status)
-                        .setNegativeButton("Fermer", null)
-                        .setPositiveButton("Marquer examiné", (dlg, w) ->
-                            run(() -> api("PATCH", "/rest/v1/sychat_reports?id=eq." + reportId,
-                                    new JSONObject().put("status", "reviewed")),
-                                x -> { toast("Signalement mis à jour"); showAdminReports(); }))
-                        .setNeutralButton("Clôturer", (dlg, w) ->
-                            run(() -> api("PATCH", "/rest/v1/sychat_reports?id=eq." + reportId,
-                                    new JSONObject().put("status", "closed")),
-                                x -> { toast("Signalement clôturé"); showAdminReports(); })).show());
+                if (isPending(r) != pending) continue;
+                String table = r.optString("source");
+                String target = r.optString(table.equals("reports") ? "reported_id" : "reported_user_id");
+                String reason = r.isNull("reason") ? "" : r.optString("reason");
+                String details = r.isNull("details") ? "" : r.optString("details");
+                String date = r.optString("created_at");
+                if (date.length() >= 10) date = date.substring(8, 10) + "/" + date.substring(5, 7) + "/" + date.substring(0, 4);
+                LinearLayout c = card(list);
+                bold(text(c, names.optString(target, "Compte inconnu"), 17, WHITE));
+                text(c, "Signalé par " + names.optString(r.optString("reporter_id"), "compte inconnu") + " le " + date, 12, MUTED);
+                TextView why = text(c, reason.isEmpty() ? "Aucun motif indiqué" : reason, 15, WHITE);
+                why.setPadding(0, dp(10), 0, 0);
+                if (!details.isEmpty()) text(c, details, 13, MUTED);
+                if (!pending) {
+                    text(c, r.optString("status").equals("closed") ? "Clôturé" : "Examiné", 12, ORANGE).setPadding(0, dp(8), 0, 0);
+                    continue;
+                }
+                LinearLayout actions = row(c);
+                for (String status : new String[] {"reviewed", "closed"}) {
+                    Button b = button(actions, status.equals("reviewed") ? "Examiné" : "Clôturer", status.equals("reviewed") ? ORANGE : 0xFF26262B);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1);
+                    lp.setMargins(dp(3), 0, dp(3), 0);
+                    b.setLayoutParams(lp);
+                    b.setOnClickListener(v -> run(() -> api("PATCH", "/rest/v1/" + table + "?id=eq." + r.optString("id"),
+                            new JSONObject().put("status", status)),
+                        x -> { toast("Signalement mis à jour"); if (id == screen) showAdminReports(true); }));
+                }
             }
+            if (list.getChildCount() == 0) text(list, pending ? "Rien à traiter." : "Aucun signalement traité.", 14, MUTED).setPadding(0, dp(20), 0, 0);
         });
     }
 
@@ -704,7 +804,7 @@ public class MainActivity extends Activity {
         peer = null;
         LinearLayout p = page();
         int id = screen;
-        back = swipeRight = this::showContacts;
+        back = this::showContacts;
         LinearLayout gh = row(p);
         TextView backGroups = label(gh, "‹", 30, WHITE);
         backGroups.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(46)));
@@ -736,14 +836,13 @@ public class MainActivity extends Activity {
                 LinearLayout card = row(list);
                 card.setBackground(round(0xFF171D25));
                 card.setPadding(dp(15), dp(15), dp(15), dp(15));
-                TextView symbol = label(card, open ? "◇" : "▣", 22, ORANGE);
-                symbol.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(42)));
+                card.addView(new IconView(this, open ? "group" : "lock", ORANGE), new LinearLayout.LayoutParams(dp(36), dp(42)));
                 LinearLayout details = column();
                 details.setPadding(dp(10), 0, 0, 0);
                 label(details, g.optString("name"), 16, WHITE).setGravity(Gravity.START);
                 label(details, open ? "Groupe public" : "Groupe privé", 12, 0xFF8994A3).setGravity(Gravity.START);
                 card.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
-                label(card, joined ? "OUVRIR  ›" : "REJOINDRE  +", 11, joined ? ORANGE : 0xFFB8C0CC);
+                label(card, joined ? "Ouvrir" : "Rejoindre", 11, joined ? ORANGE : 0xFFB8C0CC);
                 card.setOnClickListener(v -> {
                     if (joined) showGroup(g);
                     else run(() -> rpc("join_group", new JSONObject().put("p_code", g.optString("code"))), x -> showGroups());
@@ -765,10 +864,10 @@ public class MainActivity extends Activity {
         TextView close = label(titleRow, "×", 30, 0xFFB8B8B8);
         close.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(48)));
         close.setOnClickListener(v -> dialog.dismiss());
-        quickAction(sheet, "▢", "Nouveau message", "Ajouter un contact avec son ID Sychat", () -> { dialog.dismiss(); addFriend(); });
-        quickAction(sheet, "♧", "Créer un groupe", "Lancer une conversation de groupe", () -> { dialog.dismiss(); createGroup(); });
-        quickAction(sheet, "◎", "Rejoindre la communauté", "Entrer le code d’un groupe", () -> { dialog.dismiss(); joinGroupByCode(); });
-        quickAction(sheet, "+", "Inviter un ami", "Partager ton identifiant Sychat", () -> { dialog.dismiss(); showInvite(); });
+        quickAction(sheet, "message", "Nouveau message", "Ajouter un contact avec son ID Sychat", () -> { dialog.dismiss(); addFriend(); });
+        quickAction(sheet, "group", "Créer un groupe", "Lancer une conversation de groupe", () -> { dialog.dismiss(); createGroup(); });
+        quickAction(sheet, "join", "Rejoindre la communauté", "Entrer le code d’un groupe", () -> { dialog.dismiss(); joinGroupByCode(); });
+        quickAction(sheet, "invite", "Inviter un ami", "Partager ton identifiant Sychat", () -> { dialog.dismiss(); showInvite(); });
         dialog.setContentView(sheet);
         Window w = dialog.getWindow();
         if (w != null) {
@@ -790,9 +889,9 @@ public class MainActivity extends Activity {
         item.setGravity(Gravity.CENTER_VERTICAL);
         item.setPadding(0, dp(13), 0, dp(13));
         parent.addView(item, new LinearLayout.LayoutParams(-1, -2));
-        TextView icon = label(item, glyph, 25, WHITE);
+        IconView icon = new IconView(this, glyph, WHITE);
         icon.setBackground(round(0xFF292929));
-        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+        item.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout info = column();
         info.setPadding(dp(16), 0, 0, 0);
         label(info, title, 16, WHITE).setGravity(Gravity.START);
@@ -836,6 +935,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         LinearLayout p = page();
+        back = this::showContacts;
         LinearLayout head = row(p);
         TextView backSettings = label(head, "‹", 30, WHITE);
         backSettings.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -863,6 +963,15 @@ public class MainActivity extends Activity {
             EditText pin = new EditText(this); pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
             new AlertDialog.Builder(this).setTitle("Créer un code PIN").setView(pin).setNegativeButton("Annuler", null).setPositiveButton("Valider", (d,w) -> { String value=pin.getText().toString(); if(value.length()<4||value.length()>8){toast("Entre 4 à 8 chiffres");return;} prefs.edit().putString("pin",hash(value)).apply(); showSettings(); }).show();
         });
+        if (Build.VERSION.SDK_INT >= 28) option(p, prefs.getBoolean("bio", false) ? "Verrouillage par empreinte : activé" : "Verrouillage par empreinte : désactivé", () -> {
+            boolean enable = !prefs.getBoolean("bio", false);
+            // L'empreinte est demandée pour activer comme pour désactiver.
+            askFingerprint("Annuler", () -> {
+                prefs.edit().putBoolean("bio", enable).apply();
+                toast(enable ? "Verrouillage par empreinte activé" : "Verrouillage par empreinte désactivé");
+                showSettings();
+            });
+        });
         option(p, "Se déconnecter", () -> confirm("Se déconnecter ?", this::logout));
         section(p, "à propos");
         option(p, "Rechercher une mise à jour", () -> { toast("Recherche en cours..."); checkUpdate(); });
@@ -870,6 +979,7 @@ public class MainActivity extends Activity {
 
     private void showThemeSettings() {
         LinearLayout p = page();
+        back = this::showSettings;
         LinearLayout h = row(p);
         TextView backTheme = label(h, "‹", 30, WHITE); backTheme.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44))); backTheme.setOnClickListener(v -> showSettings());
         label(h, "Thème et couleurs", 23, WHITE).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -883,42 +993,21 @@ public class MainActivity extends Activity {
         option(p, "Mode noir profond", () -> { ui_.edit().putString("theme", "black").apply(); toast("Thème noir activé"); });
     }
 
-    private void badgeCard(LinearLayout parent, String name, String desc, String color, String key) {
+    /** Une ligne par badge. Retourne la ligne pour pouvoir y ajouter un bouton. */
+    private LinearLayout badgeCard(LinearLayout parent, String name, String desc, String color, String key) {
         int c = parseBadgeColor(color, key);
-        LinearLayout card = column();
-        card.setGravity(Gravity.CENTER);
-        card.setBackground(round(0xFF1B2432));
-        card.setPadding(dp(10), dp(10), dp(10), dp(8));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(142), dp(118));
-        lp.rightMargin = dp(10);
-        parent.addView(card, lp);
-
-        BadgeGlyph mark = new BadgeGlyph(this, key, c);
-        mark.setBackground(round(0xFF26364E));
-        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(-1, dp(48));
-        card.addView(mark, markLp);
-
-        TextView title = new TextView(this);
-        title.setText(name);
-        title.setTextSize(13);
-        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        title.setTextColor(WHITE);
-        title.setGravity(Gravity.CENTER);
-        title.setSingleLine(true);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
-        titleLp.topMargin = dp(7);
-        card.addView(title, titleLp);
-
-        TextView description = new TextView(this);
-        description.setText(desc);
-        description.setTextSize(10);
-        description.setTextColor(0xFF9AA7B8);
-        description.setGravity(Gravity.CENTER);
-        description.setMaxLines(2);
-        description.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        card.addView(description, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout line = card(parent);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(new BadgeGlyph(this, key, c), new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout info = column();
+        info.setPadding(dp(14), 0, dp(8), 0);
+        bold(text(info, name, 15, WHITE));
+        if (!desc.isEmpty() && !desc.equals("null")) text(info, desc, 12, MUTED);
+        line.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        return line;
     }
+
     private final class BadgeGlyph extends View {
         private final String kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -926,73 +1015,95 @@ public class MainActivity extends Activity {
         BadgeGlyph(Context context, String kind, int tint) { super(context); this.kind = kind; this.tint = tint; }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            float scale = dp(1);
-            paint.setColor(tint); paint.setStyle(Paint.Style.FILL);
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor((tint & 0x00FFFFFF) | 0x26000000);
+            canvas.drawCircle(cx, cy, r, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1));
+            paint.setColor((tint & 0x00FFFFFF) | 0x80000000);
+            canvas.drawCircle(cx, cy, r - dp(1), paint);
+            // Dessin sur une grille de 24 x 24 centrée.
+            canvas.translate(cx, cy);
+            canvas.scale(r / 20f, r / 20f);
+            canvas.translate(-12, -12);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setColor(tint);
+            Path path = new Path();
             if ("verified".equals(kind)) {
-                Path shield = new Path();
-                shield.moveTo(cx, cy-dp(15)); shield.lineTo(cx+dp(13), cy-dp(9));
-                shield.lineTo(cx+dp(11), cy+dp(5)); shield.quadTo(cx, cy+dp(20), cx-dp(11), cy+dp(5));
-                shield.lineTo(cx-dp(13), cy-dp(9)); shield.close(); canvas.drawPath(shield, paint);
-                paint.setColor(0xFF101820); paint.setStrokeWidth(dp(2)); paint.setStyle(Paint.Style.STROKE);
-                Path tick = new Path(); tick.moveTo(cx-dp(6),cy); tick.lineTo(cx-dp(1),cy+dp(5)); tick.lineTo(cx+dp(7),cy-dp(5)); canvas.drawPath(tick,paint);
-            } else if ("founder".equals(kind)) {
-                Path diamond = new Path(); diamond.moveTo(cx,cy-dp(16)); diamond.lineTo(cx+dp(14),cy); diamond.lineTo(cx,cy+dp(16)); diamond.lineTo(cx-dp(14),cy); diamond.close(); canvas.drawPath(diamond,paint);
-                paint.setColor(0x55FFFFFF); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1)); canvas.drawPath(diamond,paint);
+                shape(path, 12,2, 20,5, 19,15, 12,22, 5,15, 4,5);
+                path.moveTo(8,12); path.lineTo(11,15); path.lineTo(16,9);
             } else if ("admin".equals(kind)) {
-                Path crown = new Path(); crown.moveTo(cx-dp(16),cy+dp(10)); crown.lineTo(cx-dp(13),cy-dp(8)); crown.lineTo(cx-dp(4),cy+dp(1)); crown.lineTo(cx,cy-dp(13)); crown.lineTo(cx+dp(5),cy+dp(1)); crown.lineTo(cx+dp(14),cy-dp(8)); crown.lineTo(cx+dp(16),cy+dp(10)); crown.close(); canvas.drawPath(crown,paint);
-                canvas.drawRoundRect(cx-dp(15),cy+dp(12),cx+dp(15),cy+dp(16),dp(2),dp(2),paint);
+                shape(path, 3,17, 2,6, 8,11, 12,4, 16,11, 22,6, 21,17);
+                path.moveTo(4,21); path.lineTo(20,21);
+            } else if ("founder".equals(kind)) {
+                shape(path, 12,2, 15,9, 22,9.5f, 16.5f,14, 18.5f,21, 12,17, 5.5f,21, 7.5f,14, 2,9.5f, 9,9);
+            } else if ("moderator".equals(kind)) {
+                shape(path, 12,2, 20,5, 19,15, 12,22, 5,15, 4,5);
+                path.moveTo(12,7); path.lineTo(12,16);
             } else {
-                Path hex = new Path(); for(int i=0;i<6;i++){ double a=Math.PI/3*i-Math.PI/2; float x=cx+(float)Math.cos(a)*dp(15), y=cy+(float)Math.sin(a)*dp(15); if(i==0)hex.moveTo(x,y);else hex.lineTo(x,y);} hex.close(); canvas.drawPath(hex,paint);
-                paint.setColor(0xFF101820); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(2)); canvas.drawCircle(cx,cy,dp(5),paint);
+                shape(path, 12,2, 21,7, 21,17, 12,22, 3,17, 3,7);
+                path.addCircle(12, 12, 3, Path.Direction.CW);
             }
+            canvas.drawPath(path, paint);
+        }
+        private void shape(Path path, float... xy) {
+            path.moveTo(xy[0], xy[1]);
+            for (int i = 2; i < xy.length; i += 2) path.lineTo(xy[i], xy[i + 1]);
+            path.close();
         }
     }
 
+    /** Icônes au trait, dessinées sur une grille de 24 x 24. */
+    private final class IconView extends View {
+        private final String kind;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        IconView(Context context, String kind, int color) {
+            super(context);
+            this.kind = kind;
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float unit = Math.min(Math.min(getWidth(), getHeight()), dp(36)) / 36f;
+            c.translate(getWidth() / 2f, getHeight() / 2f);
+            c.scale(unit, unit);
+            c.translate(-12, -12);
+            switch (kind) {
+                case "back": line(c, 15,5, 8,12); line(c, 8,12, 15,19); break;
+                case "chevron": line(c, 9,5, 16,12); line(c, 16,12, 9,19); break;
+                case "search": c.drawCircle(10, 10, 7, paint); line(c, 15,15, 21,21); break;
+                case "settings":
+                    line(c, 3,6, 21,6); line(c, 3,12, 21,12); line(c, 3,18, 21,18);
+                    line(c, 9,4, 9,8); line(c, 16,10, 16,14); line(c, 7,16, 7,20); break;
+                case "more":
+                    for (int y = 5; y <= 19; y += 7) c.drawCircle(12, y, 1, paint);
+                    break;
+                case "send": line(c, 3,4, 21,12); line(c, 21,12, 3,20); line(c, 3,20, 7,12); line(c, 7,12, 3,4); line(c, 7,12, 21,12); break;
+                case "message": c.drawRoundRect(3, 4, 21, 17, 3, 3, paint); line(c, 8,17, 6,21); line(c, 6,21, 13,17); break;
+                case "group":
+                    c.drawCircle(9, 8, 4, paint); c.drawArc(2, 14, 16, 28, 180, 180, false, paint);
+                    c.drawArc(13, 5, 20, 12, -90, 180, false, paint); c.drawArc(12, 15, 22, 27, 270, 90, false, paint); break;
+                case "join": line(c, 12,3, 20,3); line(c, 20,3, 20,21); line(c, 20,21, 12,21); line(c, 3,12, 14,12); line(c, 10,8, 14,12); line(c, 14,12, 10,16); break;
+                case "invite": line(c, 12,4, 12,20); line(c, 4,12, 20,12); break;
+                case "flag": line(c, 5,22, 5,3); line(c, 5,4, 19,4); line(c, 19,4, 16,9); line(c, 16,9, 19,14); line(c, 19,14, 5,14); break;
+                case "lock": c.drawRoundRect(5, 11, 19, 21, 2, 2, paint); c.drawArc(8, 3, 16, 13, 180, 180, false, paint); break;
+                default: c.drawCircle(12, 12, 8, paint);
+            }
+        }
+        private void line(Canvas c, float x1, float y1, float x2, float y2) { c.drawLine(x1, y1, x2, y2, paint); }
+    }
+
     private int parseBadgeColor(String value, String key) {
-        try { if(value != null && value.matches("#?[0-9A-Fa-f]{6,8}")) return android.graphics.Color.parseColor(value.startsWith("#")?value:"#"+value); } catch(Exception ignored) {}
+        try { if(value != null && value.matches("#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")) return android.graphics.Color.parseColor(value.startsWith("#")?value:"#"+value); } catch(Exception ignored) {}
         if("admin".equals(key)) return 0xFFFFC857; if("founder".equals(key)) return 0xFFB58CFF; if("verified".equals(key)) return 0xFF55B7FF; if("moderator".equals(key)) return 0xFF55D6A0; return ORANGE;
-    }
-    private void statTile(LinearLayout parent, String value, String title) {
-        LinearLayout tile=column(); tile.setBackground(round(0xFF1A222D)); tile.setPadding(dp(12),dp(12),dp(12),dp(12)); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.rightMargin=dp(8);parent.addView(tile,lp);label(tile,value,22,ORANGE);label(tile,title,9,0xFF9AA4B2);
-    }
-    private void adminTile(LinearLayout parent, String title, String subtitle, String mark, Runnable action) {
-        LinearLayout tile = row(parent);
-        tile.setBackground(round(0xFF1A222D));
-        tile.setPadding(dp(16), dp(16), dp(16), dp(16));
-        tile.setMinimumHeight(dp(82));
-
-        TextView icon = new TextView(this);
-        icon.setText(mark);
-        icon.setTextSize(18);
-        icon.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        icon.setTextColor(ORANGE);
-        icon.setGravity(Gravity.CENTER);
-        icon.setBackground(round(0xFF26364E));
-        tile.addView(icon, new LinearLayout.LayoutParams(dp(46), dp(46)));
-
-        LinearLayout info = column();
-        info.setPadding(dp(14), 0, dp(8), 0);
-        TextView heading = new TextView(this);
-        heading.setText(title);
-        heading.setTextSize(16);
-        heading.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        heading.setTextColor(WHITE);
-        info.addView(heading, new LinearLayout.LayoutParams(-1, -2));
-        TextView detail = new TextView(this);
-        detail.setText(subtitle);
-        detail.setTextSize(12);
-        detail.setTextColor(0xFF8994A3);
-        info.addView(detail, new LinearLayout.LayoutParams(-1, -2));
-        tile.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-
-        TextView arrow = new TextView(this);
-        arrow.setText("›");
-        arrow.setTextSize(27);
-        arrow.setTextColor(0xFF9AA4B2);
-        arrow.setGravity(Gravity.CENTER);
-        tile.addView(arrow, new LinearLayout.LayoutParams(dp(24), -1));
-        tile.setOnClickListener(v -> action.run());
     }
 
     private void createGroup() {
@@ -1135,28 +1246,51 @@ public class MainActivity extends Activity {
         view.setBackground(new BitmapDrawable(getResources(), circle));
     }
 
+    private boolean hasLock() {
+        return prefs.contains("pin") || (Build.VERSION.SDK_INT >= 28 && prefs.getBoolean("bio", false));
+    }
+
+    private void askFingerprint(String cancelText, Runnable success) {
+        if (Build.VERSION.SDK_INT < 28) return;
+        if (fingerprint != null) fingerprint.cancel();
+        fingerprint = new CancellationSignal();
+        new BiometricPrompt.Builder(this).setTitle("Sychat").setSubtitle("Pose ton doigt sur le capteur")
+            .setNegativeButton(cancelText, getMainExecutor(), (d, w) -> {}).build()
+            .authenticate(fingerprint, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { success.run(); }
+                @Override
+                public void onAuthenticationError(int code, CharSequence message) {
+                    // 5 et 10 : demande annulée (par le système ou par la personne).
+                    if (code != 5 && code != 10)
+                        toast(message.toString());
+                }
+            });
+    }
+
     private void showLock() {
         String friend = peer, friendName = peerName;
         peer = null;
         LinearLayout p = page();
         p.setGravity(Gravity.CENTER);
         label(p, "Sychat est verrouillé", 24, WHITE);
-        EditText pin = field(p, "Code PIN", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         Runnable open = () -> {
             locked = false;
             if (friend == null) showContacts(); else showChat(friend, friendName);
         };
-        button(p, "Déverrouiller", ORANGE).setOnClickListener(v -> {
-            if (hash(pin.getText().toString()).equals(prefs.getString("pin", ""))) open.run(); else toast("Code incorrect");
-        });
-        if (Build.VERSION.SDK_INT >= 28) button(p, "Empreinte", DARK).setOnClickListener(v ->
-            new BiometricPrompt.Builder(this).setTitle("Sychat")
-                .setNegativeButton("Utiliser le PIN", getMainExecutor(), (d, w) -> {}).build()
-                .authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
-                    @Override
-                    public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { open.run(); }
-                }));
-        button(p, "PIN oublié : se déconnecter", DARK).setOnClickListener(v -> logout());
+        boolean hasPin = prefs.contains("pin");
+        if (hasPin) {
+            EditText pin = field(p, "Code PIN", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            button(p, "Déverrouiller", ORANGE).setOnClickListener(v -> {
+                if (hash(pin.getText().toString()).equals(prefs.getString("pin", ""))) open.run(); else toast("Code incorrect");
+            });
+        }
+        if (Build.VERSION.SDK_INT >= 28 && (hasPin || prefs.getBoolean("bio", false))) {
+            String cancel = hasPin ? "Utiliser le PIN" : "Annuler";
+            button(p, "Utiliser l’empreinte", DARK).setOnClickListener(v -> askFingerprint(cancel, open));
+            if (prefs.getBoolean("bio", false)) p.post(() -> askFingerprint(cancel, open));
+        }
+        button(p, "Accès impossible : se déconnecter", DARK).setOnClickListener(v -> logout());
     }
 
     private void logout() {
@@ -1204,7 +1338,7 @@ public class MainActivity extends Activity {
         LinearLayout p = page();
         LinearLayout head = row(p);
         TextView back = new TextView(this);
-        back.setText("←   ");
+        back.setText("‹   ");
         back.setTextSize(28);
         back.setTextColor(WHITE);
         back.setOnClickListener(v -> showContacts());
@@ -1217,13 +1351,9 @@ public class MainActivity extends Activity {
         who.setTextSize(20);
         who.setTextColor(WHITE);
         head.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView more = new TextView(this);
-        more.setText("⋮");
-        more.setTextSize(28);
-        more.setTextColor(WHITE);
-        more.setPadding(dp(16), 0, dp(8), 0);
+        IconView more = new IconView(this, "more", WHITE);
         more.setOnClickListener(v -> chatMenu(v, friend));
-        head.addView(more);
+        head.addView(more, new LinearLayout.LayoutParams(dp(44), dp(44)));
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -1249,9 +1379,12 @@ public class MainActivity extends Activity {
             ui.removeCallbacks(poll);
             ui.postDelayed(poll, 3000);
         });
-        TextView send = avatar("➤");
-        ((LinearLayout.LayoutParams) send.getLayoutParams()).leftMargin = dp(8);
-        bar.addView(send);
+        IconView send = new IconView(this, "send", 0xFF000000);
+        send.setBackground(round(ORANGE));
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        sendLp.leftMargin = dp(8);
+        sendLp.topMargin = dp(10);
+        bar.addView(send, sendLp);
         send.setOnClickListener(v -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
@@ -1291,7 +1424,7 @@ public class MainActivity extends Activity {
     protected void onStart() { super.onStart(); if (locked && me != null) showLock(); }
 
     @Override
-    protected void onStop() { super.onStop(); if (!picking) locked = me != null && prefs.contains("pin"); }
+    protected void onStop() { super.onStop(); if (!picking) locked = me != null && hasLock(); if (fingerprint != null) fingerprint.cancel(); }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
@@ -1327,6 +1460,7 @@ public class MainActivity extends Activity {
         if (m.contains("invalid_credentials")) return "E-mail ou mot de passe incorrect";
         if (m.contains("email_not_confirmed")) return "Confirme d’abord ton e-mail";
         if (m.contains("23505")) return "Contact déjà ajouté";
+        if (m.contains("42501")) return "Action refusée par la base de données";
         if (m.contains("over_email_send_rate_limit")) return "Trop d’e-mails envoyés, réessaie plus tard";
         return m;
     }
@@ -1440,7 +1574,7 @@ public class MainActivity extends Activity {
         t.setTextSize(size);
         t.setTextColor(color);
         t.setGravity(Gravity.CENTER);
-        p.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        p.addView(t, new LinearLayout.LayoutParams(p.getOrientation() == LinearLayout.HORIZONTAL ? -2 : -1, -2));
         return t;
     }
 

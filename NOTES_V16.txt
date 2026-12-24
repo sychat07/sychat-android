@@ -1,0 +1,10 @@
+Sychat v16
+
+1. Exécuter SUPABASE_SIGNALEMENTS_BADGES.sql dans Supabase > SQL Editor (avant de tester).
+2. Signalements : erreur 42501 corrigée par ce script.
+3. Glissement : actif uniquement dans les conversations (privées et de groupe).
+4. Paramètres : verrouillage par empreinte (Android 9 minimum).
+5. Panneau admin refait : compteurs, recherche, fiche utilisateur, badges, signalements triés.
+6. Badges du profil refaits, symboles remplacés par des icônes dessinées.
+
+Compilation non testée ici : la vérifier avec GitHub Actions.
