@@ -934,11 +934,11 @@ public class MainActivity extends Activity {
                 shield.moveTo(cx, cy-dp(15)); shield.lineTo(cx+dp(13), cy-dp(9));
                 shield.lineTo(cx+dp(11), cy+dp(5)); shield.quadTo(cx, cy+dp(20), cx-dp(11), cy+dp(5));
                 shield.lineTo(cx-dp(13), cy-dp(9)); shield.close(); canvas.drawPath(shield, paint);
-                paint.setColor(0xFF101820); paint.setStrokeWidth(dp(2.4)); paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(0xFF101820); paint.setStrokeWidth(dp(2)); paint.setStyle(Paint.Style.STROKE);
                 Path tick = new Path(); tick.moveTo(cx-dp(6),cy); tick.lineTo(cx-dp(1),cy+dp(5)); tick.lineTo(cx+dp(7),cy-dp(5)); canvas.drawPath(tick,paint);
             } else if ("founder".equals(kind)) {
                 Path diamond = new Path(); diamond.moveTo(cx,cy-dp(16)); diamond.lineTo(cx+dp(14),cy); diamond.lineTo(cx,cy+dp(16)); diamond.lineTo(cx-dp(14),cy); diamond.close(); canvas.drawPath(diamond,paint);
-                paint.setColor(0x55FFFFFF); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1.2)); canvas.drawPath(diamond,paint);
+                paint.setColor(0x55FFFFFF); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1)); canvas.drawPath(diamond,paint);
             } else if ("admin".equals(kind)) {
                 Path crown = new Path(); crown.moveTo(cx-dp(16),cy+dp(10)); crown.lineTo(cx-dp(13),cy-dp(8)); crown.lineTo(cx-dp(4),cy+dp(1)); crown.lineTo(cx,cy-dp(13)); crown.lineTo(cx+dp(5),cy+dp(1)); crown.lineTo(cx+dp(14),cy-dp(8)); crown.lineTo(cx+dp(16),cy+dp(10)); crown.close(); canvas.drawPath(crown,paint);
                 canvas.drawRoundRect(cx-dp(15),cy+dp(12),cx+dp(15),cy+dp(16),dp(2),dp(2),paint);
