@@ -46,12 +46,12 @@ begin
   end if;
 end $$;
 
--- Badges : chacun voit les siens, seul un admin peut en donner ou en retirer.
+-- Badges : visibles par tous les membres, seul un admin peut en donner ou en retirer.
 alter table public.user_badges enable row level security;
 grant select, insert, delete on public.user_badges to authenticated;
 drop policy if exists sychat_badges_select on public.user_badges;
 create policy sychat_badges_select on public.user_badges for select to authenticated
-  using (user_id = auth.uid() or public.sychat_is_admin());
+  using (true);
 drop policy if exists sychat_badges_insert on public.user_badges;
 create policy sychat_badges_insert on public.user_badges for insert to authenticated
   with check (public.sychat_is_admin());

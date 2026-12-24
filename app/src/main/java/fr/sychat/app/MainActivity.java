@@ -51,6 +51,41 @@ public class MainActivity extends Activity {
     private Runnable poll;
     private boolean locked;
     private CancellationSignal fingerprint;
+    /** Conversation actuellement à l'écran : pas de notification pour elle. */
+    private String screenPeer;
+    private final Handler watcher = new Handler(Looper.getMainLooper());
+    private JSONObject badgeCache;
+    private String myPhoto, myName;
+    /** Identifiants en ligne ; null tant que le serveur n'a pas répondu. */
+    private java.util.HashSet<String> online;
+    private final java.util.HashMap<TextView, String> statusViews = new java.util.HashMap<>();
+    private final Runnable presence = new Runnable() {
+        @Override public void run() {
+            if (me != null && !locked) net.execute(() -> {
+                try {
+                    api("POST", "/rest/v1/rpc/sychat_ping", new JSONObject());
+                    JSONArray a = new JSONArray(api("POST", "/rest/v1/rpc/sychat_online", new JSONObject()));
+                    java.util.HashSet<String> now = new java.util.HashSet<>();
+                    for (int i = 0; i < a.length(); i++) now.add(a.getJSONObject(i).getString("user_id"));
+                    watcher.post(() -> { online = now; for (TextView t : statusViews.keySet()) paintStatus(t); });
+                } catch (Exception ignored) { }
+            });
+            watcher.postDelayed(this, 20000);
+        }
+    };
+    private long badgeCacheTime;
+    private final Runnable watch = new Runnable() {
+        @Override public void run() {
+            if (me != null && !locked) {
+                String open = screenPeer;
+                net.execute(() -> {
+                    try { Notifier.check(MainActivity.this, (path, body) -> api(body == null ? "GET" : "POST", path, body), open); }
+                    catch (Exception ignored) { }
+                });
+            }
+            watcher.postDelayed(this, 30000);
+        }
+    };
 
     interface Job<T> { T run() throws Exception; }
 
@@ -78,8 +113,8 @@ public class MainActivity extends Activity {
             }
         });
         JobScheduler jobs = getSystemService(JobScheduler.class);
-        if (jobs.getPendingJob(1) == null) jobs.schedule(new JobInfo.Builder(1, new ComponentName(this, Notifier.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15 * 60 * 1000).build());
+        if (jobs.getPendingJob(1) == null || !jobs.getPendingJob(1).isPersisted()) jobs.schedule(new JobInfo.Builder(1, new ComponentName(this, Notifier.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15 * 60 * 1000).setPersisted(true).build());
         locked = hasLock();
         if (me == null) showLogin(); else showContacts();
     }
@@ -142,12 +177,21 @@ public class MainActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(0, dp(2), 0, dp(14));
         p.addView(head, new LinearLayout.LayoutParams(-1, dp(58)));
-        TextView myAvatar = avatar("S");
+        TextView myAvatar = avatar(myName == null ? "S" : myName);
+        photo(myAvatar, myPhoto);
         myAvatar.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
         myAvatar.setOnClickListener(v -> run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code&id=eq." + me, null)), a -> {
             if (a.length() > 0) showProfile(a.optJSONObject(0).optString("pseudo"), a.optJSONObject(0).optString("code"));
         }));
         head.addView(myAvatar);
+        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,avatar&id=eq." + me, null)), a -> {
+            JSONObject o = a.optJSONObject(0);
+            if (id != screen || o == null) return;
+            myName = o.optString("pseudo", "S");
+            myPhoto = o.isNull("avatar") ? null : o.optString("avatar");
+            if (myPhoto == null && !myName.isEmpty()) myAvatar.setText(myName.substring(0, 1).toUpperCase());
+            photo(myAvatar, myPhoto);
+        });
         TextView brand = new TextView(this);
         brand.setText("SYCHAT");
         brand.setTextSize(25);
@@ -237,8 +281,8 @@ public class MainActivity extends Activity {
                 item.addView(face);
                 LinearLayout texts = column();
                 texts.setPadding(dp(14), 0, 0, 0);
-                label(texts, name, 16, WHITE).setGravity(Gravity.START);
-                label(texts, "Ouvrir la discussion", 13, 0xFF8A8A8A).setGravity(Gravity.START);
+                nameLine(texts, friend, name, 16, false);
+                statusLine(texts, friend).setGravity(Gravity.START);
                 item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
                 IconView more = new IconView(this, "more", 0xFF9A9A9A);
                 item.addView(more, new LinearLayout.LayoutParams(dp(34), dp(44)));
@@ -411,8 +455,9 @@ public class MainActivity extends Activity {
         size.gravity = Gravity.CENTER_HORIZONTAL;
         size.topMargin = -dp(48);
         p.addView(big, size);
-        label(p, name, 24, WHITE).setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        nameLine(p, me, name, 24, true);
         label(p, "ID " + code, 13, ORANGE);
+        TextView bioView = label(p, "", 14, 0xFFB8B8C0);
         section(p, "badges du profil");
         LinearLayout badgeRow = column();
         p.addView(badgeRow, new LinearLayout.LayoutParams(-1, -2));
@@ -438,14 +483,25 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=avatar,banner&id=eq." + me, null)), a -> {
+        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=avatar,banner,bio&id=eq." + me, null)), a -> {
             JSONObject o = a.optJSONObject(0);
             if (id != screen || o == null) return;
             photo(big, o.optString("avatar"));
             Bitmap b = bitmap(o.optString("banner"));
             if (b != null) banner.setImageBitmap(b);
+            bioView.setText(o.isNull("bio") ? "" : o.optString("bio"));
         });
         section(p, "profil");
+        option(p, "Modifier ma bio", () -> {
+            EditText input = new EditText(this);
+            input.setText(bioView.getText());
+            input.setHint("Parle un peu de toi (160 caractères)");
+            input.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(160)});
+            new AlertDialog.Builder(this).setTitle("Bio").setView(input).setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer", (d, w) -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
+                        new JSONObject().put("bio", input.getText().toString().trim())),
+                    x -> { toast("Bio enregistrée"); showProfile(name, code); })).show();
+        });
         option(p, "Changer la photo", () -> pick(false));
         option(p, "Changer la bannière", () -> pick(true));
         option(p, "Changer le pseudo", () -> {
@@ -591,6 +647,123 @@ public class MainActivity extends Activity {
         return value;
     }
 
+    private TextView statusLine(LinearLayout parent, String userId) {
+        TextView t = label(parent, "", 13, 0xFF8A8A8A);
+        statusViews.put(t, userId);
+        paintStatus(t);
+        return t;
+    }
+
+    private void paintStatus(TextView t) {
+        if (online == null) return;
+        boolean here = online.contains(statusViews.get(t));
+        t.setText(here ? "En ligne" : "Hors ligne");
+        t.setTextColor(here ? 0xFF3DDC84 : 0xFF8A8A8A);
+    }
+
+    /** Pseudo suivi des badges de la personne. */
+    private LinearLayout nameLine(LinearLayout parent, String userId, String name, int size, boolean centered) {
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(centered ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+        parent.addView(line, new LinearLayout.LayoutParams(-1, -2));
+        TextView t = new TextView(this);
+        t.setText(name);
+        t.setTextSize(size);
+        t.setTextColor(WHITE);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setMaxWidth(dp(170));
+        bold(t);
+        line.addView(t, new LinearLayout.LayoutParams(-2, -2));
+        if (badgeCache != null) addBadges(line, userId, size);
+        if (badgeCache == null || System.currentTimeMillis() - badgeCacheTime > 60000) {
+            boolean empty = badgeCache == null;
+            run(this::loadBadges, cache -> {
+                badgeCache = cache;
+                if (empty) addBadges(line, userId, size);
+            });
+        }
+        return line;
+    }
+
+    private JSONObject loadBadges() throws Exception {
+        JSONArray defs = new JSONArray(api("GET", "/rest/v1/badge_definitions?select=badge_key,name,color", null));
+        JSONArray owned = new JSONArray(api("GET", "/rest/v1/user_badges?select=user_id,badge_key&order=awarded_at.asc&limit=1000", null));
+        JSONObject byKey = new JSONObject(), users = new JSONObject();
+        for (int i = 0; i < defs.length(); i++) byKey.put(defs.getJSONObject(i).getString("badge_key"), defs.getJSONObject(i));
+        for (int i = 0; i < owned.length(); i++) {
+            JSONObject def = byKey.optJSONObject(owned.getJSONObject(i).getString("badge_key"));
+            if (def == null) continue;
+            String user = owned.getJSONObject(i).getString("user_id");
+            if (!users.has(user)) users.put(user, new JSONArray());
+            users.getJSONArray(user).put(def);
+        }
+        badgeCacheTime = System.currentTimeMillis();
+        return users;
+    }
+
+    private void addBadges(LinearLayout line, String userId, int size) {
+        JSONArray badges = badgeCache == null ? null : badgeCache.optJSONArray(userId);
+        if (badges == null) return;
+        for (int i = 0; i < badges.length() && i < 4; i++) {
+            JSONObject b = badges.optJSONObject(i);
+            String key = b.optString("badge_key"), title = b.optString("name");
+            BadgeGlyph glyph = new BadgeGlyph(this, key, parseBadgeColor(b.optString("color"), key));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(size + 4), dp(size + 4));
+            lp.leftMargin = dp(5);
+            glyph.setOnClickListener(v -> toast(title));
+            line.addView(glyph, lp);
+        }
+    }
+
+    /** Profil d'une autre personne, ouvert depuis une conversation. */
+    private void showUser(String userId, Runnable previous) {
+        if (locked) return;
+        LinearLayout p = adminPage("Profil", previous);
+        int id = screen;
+        TextView loading = label(p, "Chargement...", 14, MUTED);
+        run(() -> new JSONArray()
+                .put(new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code,avatar,banner,bio&id=eq." + userId, null)))
+                .put(new JSONArray(api("GET", "/rest/v1/badge_definitions?select=badge_key,name,description,color", null)))
+                .put(new JSONArray(api("GET", "/rest/v1/user_badges?select=badge_key&user_id=eq." + userId + "&order=awarded_at.asc", null))), data -> {
+            if (id != screen) return;
+            JSONObject user = data.optJSONArray(0).optJSONObject(0);
+            if (user == null) { loading.setText("Profil introuvable"); return; }
+            p.removeView(loading);
+            String name = user.optString("pseudo", "Utilisateur");
+            ImageView banner = new ImageView(this);
+            banner.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            banner.setBackground(round(CARD));
+            banner.setClipToOutline(true);
+            Bitmap picture = bitmap(user.optString("banner"));
+            if (picture != null) banner.setImageBitmap(picture);
+            p.addView(banner, new LinearLayout.LayoutParams(-1, dp(120)));
+            TextView big = avatar(name.isEmpty() ? "?" : name);
+            photo(big, user.optString("avatar"));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(96), dp(96));
+            size.gravity = Gravity.CENTER_HORIZONTAL;
+            size.topMargin = -dp(48);
+            p.addView(big, size);
+            nameLine(p, userId, name, 24, true);
+            statusLine(p, userId);
+            label(p, "ID " + user.optString("code"), 13, ORANGE);
+            String bio = user.isNull("bio") ? "" : user.optString("bio");
+            section(p, "Bio");
+            text(card(p), bio.isEmpty() ? "Pas encore de bio." : bio, 15, bio.isEmpty() ? MUTED : WHITE);
+            section(p, "Badges");
+            JSONArray defs = data.optJSONArray(1), owned = data.optJSONArray(2);
+            if (owned.length() == 0) text(p, "Aucun badge.", 14, MUTED);
+            for (int i = 0; i < owned.length(); i++) {
+                String key = owned.optJSONObject(i).optString("badge_key");
+                for (int j = 0; j < defs.length(); j++) {
+                    JSONObject d = defs.optJSONObject(j);
+                    if (key.equals(d.optString("badge_key")))
+                        badgeCard(p, d.optString("name"), d.optString("description"), d.optString("color"), key);
+                }
+            }
+        });
+    }
+
     private void showAdminPanel() {
         int asked = screen;
         run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
@@ -699,7 +872,7 @@ public class MainActivity extends Activity {
                     Runnable change = () -> run(() -> got
                             ? api("DELETE", "/rest/v1/user_badges?user_id=eq." + uid + "&badge_key=eq." + Uri.encode(key), null)
                             : api("POST", "/rest/v1/user_badges", new JSONObject().put("user_id", uid).put("badge_key", key).put("awarded_by", me)),
-                        x -> { toast(got ? "Badge retiré" : "Badge attribué"); if (id == screen) showAdminUser(user); });
+                        x -> { badgeCache = null; toast(got ? "Badge retiré" : "Badge attribué"); if (id == screen) showAdminUser(user); });
                     if (got) confirm("Retirer le badge " + title + " ?", change); else change.run();
                 });
             }
@@ -1125,6 +1298,7 @@ public class MainActivity extends Activity {
         String group = g.optString("id");
         boolean owner = g.optString("owner_id").equals(me);
         LinearLayout p = page();
+        screenPeer = group;
         int id = screen;
         shown = "";
         back = swipeRight = this::showGroups;
@@ -1147,6 +1321,12 @@ public class MainActivity extends Activity {
                 list.removeAllViews();
                 for (int i = m.length() - 1; i >= 0; i--) {
                     JSONObject o = m.optJSONObject(i);
+                    String author = o.optString("sender_id");
+                    if (!author.equals(me)) {
+                        LinearLayout who = nameLine(list, author, o.optString("pseudo", "Utilisateur"), 13, false);
+                        who.setPadding(dp(4), dp(8), 0, 0);
+                        who.setOnClickListener(v -> showUser(author, () -> showGroup(g)));
+                    }
                     bubble(list, o);
                     String sender = o.optString("sender_id");
                     if (!sender.equals(me)) list.getChildAt(list.getChildCount() - 1).setOnLongClickListener(v -> {
@@ -1295,6 +1475,9 @@ public class MainActivity extends Activity {
 
     private void logout() {
         prefs.edit().clear().apply();
+        badgeCache = null;
+        myPhoto = myName = null;
+        online = null;
         token = me = peer = null;
         locked = false;
         showLogin();
@@ -1336,6 +1519,7 @@ public class MainActivity extends Activity {
         peerName = friendName;
         shown = "";
         LinearLayout p = page();
+        screenPeer = friend;
         LinearLayout head = row(p);
         TextView back = new TextView(this);
         back.setText("‹   ");
@@ -1346,11 +1530,14 @@ public class MainActivity extends Activity {
         TextView face = avatar(friendName);
         photo(face, friendPhoto);
         head.addView(face);
-        TextView who = new TextView(this);
-        who.setText("   " + friendName);
-        who.setTextSize(20);
-        who.setTextColor(WHITE);
+        LinearLayout who = column();
+        who.setPadding(dp(12), 0, 0, 0);
         head.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
+        nameLine(who, friend, friendName, 19, false);
+        statusLine(who, friend).setGravity(Gravity.START);
+        View.OnClickListener openProfile = v -> showUser(friend, () -> showChat(friend, friendName));
+        who.setOnClickListener(openProfile);
+        face.setOnClickListener(openProfile);
         IconView more = new IconView(this, "more", WHITE);
         more.setOnClickListener(v -> chatMenu(v, friend));
         head.addView(more, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -1407,7 +1594,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         String time = java.time.OffsetDateTime.parse(m.optString("created_at"))
                 .atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
-        t.setText((own || !m.has("pseudo") ? "" : m.optString("pseudo") + "\n") + m.optString("content") + "   " + time);
+        t.setText(m.optString("content") + "   " + time);
         t.setTextSize(16);
         t.setTextColor(WHITE);
         t.setBackground(round(own ? ORANGE : DARK));
@@ -1432,10 +1619,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() { super.onPause(); visible = false; ui.removeCallbacksAndMessages(null); }
+    protected void onPause() { super.onPause(); visible = false; ui.removeCallbacksAndMessages(null); watcher.removeCallbacks(watch); watcher.removeCallbacks(presence);
+        if (me != null) net.execute(() -> {
+            try { api("POST", "/rest/v1/rpc/sychat_offline", new JSONObject()); } catch (Exception ignored) { }
+        });
+    }
 
     @Override
-    protected void onResume() { super.onResume(); visible = true; if (poll != null) poll.run(); }
+    protected void onResume() { super.onResume(); visible = true; if (poll != null) poll.run(); watcher.removeCallbacks(watch); watcher.postDelayed(watch, 5000); watcher.removeCallbacks(presence); watcher.post(presence); }
 
     @Override
     public void onBackPressed() { if (back != null) { back.run(); return; } if (me == null) { super.onBackPressed(); return; } if (peer != null) showContacts(); else super.onBackPressed(); }
@@ -1541,6 +1732,8 @@ public class MainActivity extends Activity {
 
     private LinearLayout page() {
         screen++;
+        screenPeer = null;
+        statusViews.clear();
         poll = null;
         back = null;
         ui.removeCallbacksAndMessages(null);
