@@ -1433,34 +1433,46 @@ public class MainActivity extends Activity {
         int id = screen;
         shown = "";
         back = swipeRight = this::showGroups;
-        button(p, "< " + g.optString("name"), DARK).setOnClickListener(v -> showGroups());
-        option(p, "Code : " + g.optString("code") + " (copier)", () -> {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Code", g.optString("code")));
-            toast("Code copié");
-        });
-        option(p, owner ? "Supprimer le groupe" : "Quitter le groupe", () -> confirm("Confirmer ?", () ->
-            run(() -> rpc("leave_group", new JSONObject().put("p_id", group)), x -> showGroups())));
         LinearLayout head = column();
         p.addView(head, new LinearLayout.LayoutParams(-1, -2));
         v20.info = new JSONObject();
         Runnable reload = () -> { if (id == screen) { shown = ""; ui.removeCallbacks(poll); poll.run(); } };
-        option(p, "Personnaliser (propriétaire)", () -> v20.groupMenu(group, reload));
+        Consumer<View> groupOptions = anchor -> {
+            boolean manage = v20.info.optBoolean("manage");
+            String leave = owner ? "Supprimer le groupe" : "Quitter le groupe";
+            String[] choices = manage ? new String[] {"Copier le code " + g.optString("code"), leave, "Personnaliser"}
+                    : new String[] {"Copier le code " + g.optString("code"), leave};
+            new Popup(this).setTitle("Groupe").setItems(choices, (d, w) -> {
+                if (w == 0) {
+                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Code", g.optString("code")));
+                    toast("Code copié");
+                }
+                if (w == 1) confirm(leave + " ?", () ->
+                        run(() -> rpc("leave_group", new JSONObject().put("p_id", group)), x -> showGroups()));
+                if (w == 2) v20.groupMenu(group, reload);
+            }).show();
+        };
+        v20.header(head, g.optString("name"), this::showGroups, groupOptions);
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         v20.composer(p, "g_" + group, reload, () -> { push("group", group); reload.run(); });
+        LinearLayout bar = row(p);
         EditText input = field(p, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        p.removeView(input);
+        bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        v20.plus(bar, input);
         poll = () -> run(() -> {
             v20.loadInfo(group);
             v20.loadReactions("g_" + group);
             return new JSONArray(rpc("group_history", new JSONObject().put("p_id", group)));
         }, m -> {
             if (id != screen) return;
-            String state = m.toString() + v20.reactions + v20.info;
+            String state = m.toString() + v20.stamp() + v20.info;
             if (!state.equals(shown)) {
                 shown = state;
-                v20.header(head);
+                v20.header(head, g.optString("name"), this::showGroups, groupOptions);
                 list.removeAllViews();
                 for (int i = m.length() - 1; i >= 0; i--) {
                     JSONObject o = m.optJSONObject(i);
@@ -1491,12 +1503,19 @@ public class MainActivity extends Activity {
         Runnable sendGroupMessage = () -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
+            if (v20.sendEdit(text)) return;
             String content = v20.wrap(text);
             run(() -> rpc("send_group", new JSONObject().put("p_id", group).put("p_content", content)),
                 x -> { push("group", group); v20.clearReply(); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
         };
         sendOnEnter(input, sendGroupMessage);
-        button(p, "Envoyer", ORANGE).setOnClickListener(v -> sendGroupMessage.run());
+        IconView send = new IconView(this, "send", 0xFF000000);
+        send.setBackground(round(ORANGE));
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        sendLp.leftMargin = dp(8);
+        sendLp.topMargin = dp(10);
+        bar.addView(send, sendLp);
+        send.setOnClickListener(v -> sendGroupMessage.run());
         poll.run();
     }
 
@@ -1719,7 +1738,7 @@ public class MainActivity extends Activity {
                 + "&created_at=gt." + prefs.getString("cleared_" + friend, "1970-01-01T00:00:00Z")
                 + "&or=(and(sender_id.eq." + me + ",recipient_id.eq." + friend + "),and(sender_id.eq." + friend + ",recipient_id.eq." + me + "))", null)); }, m -> {
             if (id != screen) return;
-            String now = m.toString() + v20.reactions;
+            String now = m.toString() + v20.stamp();
             if (!now.equals(shown)) {
                 shown = now;
                 if (m.length() > 0) prefs.edit().putLong("last", Math.max(prefs.getLong("last", 0), m.optJSONObject(0).optLong("id"))).apply();
@@ -1742,10 +1761,12 @@ public class MainActivity extends Activity {
         Runnable sendPrivateMessage = () -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
+            if (v20.sendEdit(text)) return;
             String content = v20.wrap(text);
             run(() -> api("POST", "/rest/v1/messages", new JSONObject().put("recipient_id", friend).put("content", content)),
                 x -> { push("to", friend); v20.clearReply(); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
         };
+        v20.plus(bar, input);
         sendOnEnter(input, sendPrivateMessage);
         send.setOnClickListener(v -> sendPrivateMessage.run());
         run(() -> {

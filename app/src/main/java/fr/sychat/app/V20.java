@@ -17,7 +17,9 @@ import java.net.URL;
 final class V20 {
     private static final String MARK = "\u2063";
     private final MainActivity a;
-    volatile JSONArray reactions = new JSONArray();
+    volatile JSONArray reactions = new JSONArray(), edits = new JSONArray();
+    private String editing, editMeta;
+    private EditText input;
     JSONObject info = new JSONObject();
     private JSONObject reply;
     private TextView replyBar;
@@ -57,33 +59,74 @@ final class V20 {
 
     void clearReply() {
         reply = null;
+        editing = null;
         if (replyBar != null) replyBar.setVisibility(View.GONE);
     }
 
     // ---------- Conversation ----------
 
-    /** Barre « Réponse à » et bouton photo/vidéo, à placer au-dessus du champ de saisie. */
+    /** Barre « Réponse / Modification », à placer au-dessus de la saisie. */
     void composer(LinearLayout page, String conversation, Runnable onRefresh, Runnable onSent) {
         conv = conversation;
         refresh = onRefresh;
         sent = onSent;
         reply = null;
+        editing = null;
         reactions = new JSONArray();
+        edits = new JSONArray();
         replyBar = a.text(page, "", 13, 0xFF9A9AA2);
+        replyBar.setPadding(a.dp(8), a.dp(6), a.dp(8), 0);
         replyBar.setVisibility(View.GONE);
-        replyBar.setOnClickListener(v -> clearReply());
-        Button media = a.button(page, "📎 Photo ou vidéo", 0xFF141414);
-        media.setLayoutParams(new LinearLayout.LayoutParams(-1, a.dp(40)));
-        media.setOnClickListener(v -> {
+        replyBar.setOnClickListener(v -> {
+            if (editing != null) input.setText("");
+            clearReply();
+        });
+    }
+
+    /** Bouton « + » à gauche du champ. */
+    void plus(LinearLayout bar, EditText field) {
+        input = field;
+        TextView plus = new TextView(a);
+        plus.setText("+");
+        plus.setTextSize(26);
+        plus.setTextColor(0xFFEDEDED);
+        plus.setGravity(Gravity.CENTER);
+        plus.setBackground(a.round(0xFF141414));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(48), a.dp(48));
+        lp.rightMargin = a.dp(8);
+        lp.topMargin = a.dp(10);
+        bar.addView(plus, 0, lp);
+        plus.setOnClickListener(v -> {
             a.picking = true;
             a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
                     .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"}), 3);
         });
     }
 
+    /** En mode modification, enregistre au lieu d'envoyer un nouveau message. */
+    boolean sendEdit(String text) {
+        if (editing == null) return false;
+        String key = editing, content = editMeta + text, c = conv;
+        a.run(() -> a.rpc("sychat_edit", new JSONObject().put("p_conv", c).put("p_msg", key)
+                .put("p_content", content).put("p_deleted", false)), x -> {
+            if (!c.equals(conv)) return;
+            input.setText("");
+            clearReply();
+            refresh.run();
+        });
+        return true;
+    }
+
+    String stamp() {
+        return reactions.toString() + edits;
+    }
+
     void loadReactions(String conversation) {
         try {
             reactions = new JSONArray(a.rpc("sychat_reactions_of", new JSONObject().put("p_conv", conversation)));
+        } catch (Exception ignored) { }
+        try {
+            edits = new JSONArray(a.rpc("sychat_edits_of", new JSONObject().put("p_conv", conversation)));
         } catch (Exception ignored) { }
     }
 
@@ -94,8 +137,19 @@ final class V20 {
     /** Affiche un message. extra ouvre le menu du membre (groupes), ou null. */
     void bubble(LinearLayout list, JSONObject m, String author, Runnable extra) {
         String content = m.optString("content"), key = key(m);
+
+        String sender = m.optString("sender_id");
+        boolean own = sender.equals(a.me), deleted = false, edited = false;
+        for (int i = 0; i < edits.length(); i++) {
+            JSONObject e = edits.optJSONObject(i);
+            if (!e.optString("msg").equals(key)) continue;
+            boolean author_ = e.optString("user").equals(sender);
+            if (e.optBoolean("deleted") && (author_ || e.optBoolean("manager"))) deleted = true;
+            else if (author_ && !e.optBoolean("deleted")) { content = e.optString("content"); edited = true; }
+        }
+        if (deleted) content = "🚫 Message supprimé";
+        String shownText = content;
         JSONObject meta = meta(content);
-        boolean own = m.optString("sender_id").equals(a.me);
         LinearLayout box = a.column();
         box.setBackground(a.round(own ? MainActivity.ORANGE : 0xFF141414));
         box.setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9));
@@ -115,22 +169,25 @@ final class V20 {
                     .atZoneSameInstant(java.time.ZoneId.systemDefault())
                     .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
         } catch (Exception ignored) { }
-        line(box, body(content) + "   " + time, 16, color);
+        line(box, body(shownText) + "   " + time + (edited && !deleted ? " · modifié" : ""), 16, color);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.gravity = own ? Gravity.END : Gravity.START;
         lp.topMargin = a.dp(6);
         list.addView(box, lp);
-        gestures(box, () -> {
+        boolean gone = deleted;
+        Runnable answer = () -> {
             try {
-                String quote = preview(content);
+                String quote = preview(shownText);
                 reply = new JSONObject().put("a", author).put("q", quote.length() > 60 ? quote.substring(0, 60) + "…" : quote);
+                editing = null;
                 replyBar.setText("↪ Réponse à " + author + " : " + reply.optString("q") + "   ✕");
                 replyBar.setVisibility(View.VISIBLE);
             } catch (JSONException ignored) { }
-        }, () -> messageMenu(key, extra), () -> {
-            if (type.equals("img") || type.equals("vid")) open(type, path);
-        });
-        reactionLine(list, key, lp.gravity);
+        };
+        gestures(box, () -> { if (!gone) answer.run(); },
+                () -> { if (!gone) messageMenu(key, shownText, own, answer, extra); },
+                () -> { if (type.equals("img") || type.equals("vid")) open(type, path); });
+        if (!gone) reactionLine(list, key, lp.gravity);
     }
 
     private TextView line(LinearLayout p, String value, int size, int color) {
@@ -179,12 +236,64 @@ final class V20 {
         });
     }
 
-    private void messageMenu(String key, Runnable extra) {
-        String[] emojis = {"👍", "❤️", "😂", "😮", "😢", "🔥"};
-        String[] items = extra == null ? emojis : new String[] {"👍", "❤️", "😂", "😮", "😢", "🔥", "Membre…"};
-        new Popup(a).setTitle("Réagir").setItems(items, (d, w) -> {
-            if (w < emojis.length) react(key, emojis[w]); else extra.run();
-        }).show();
+    private void messageMenu(String key, String content, boolean own, Runnable answer, Runnable extra) {
+        Dialog d = new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout sheet = a.column();
+        sheet.setPadding(a.dp(12), a.dp(14), a.dp(12), a.dp(12));
+        sheet.setBackground(a.round(0xFF1B1B1F));
+        String[] emojis = {"👍", "👎", "❤️", "🔥", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😱",
+                "😢", "😭", "😡", "🤬", "💀", "🤡", "👀", "🙏", "👏", "💪", "🎉", "💯"};
+        LinearLayout row = null;
+        for (int i = 0; i < emojis.length; i++) {
+            if (i % 6 == 0) {
+                row = new LinearLayout(a);
+                sheet.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            }
+            String emoji = emojis[i];
+            TextView t = new TextView(a);
+            t.setText(emoji);
+            t.setTextSize(24);
+            t.setGravity(Gravity.CENTER);
+            t.setOnClickListener(v -> { d.dismiss(); react(key, emoji); });
+            row.addView(t, new LinearLayout.LayoutParams(0, a.dp(46), 1));
+        }
+        action(sheet, d, "↪  Répondre", answer);
+        action(sheet, d, "📋  Copier", () -> a.getSystemService(android.content.ClipboardManager.class)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Message", body(content))));
+        if (own) action(sheet, d, "✏️  Modifier", () -> {
+            reply = null;
+            editing = key;
+            editMeta = content.substring(0, content.length() - body(content).length());
+            input.setText(body(content));
+            input.setSelection(input.length());
+            input.requestFocus();
+            replyBar.setText("✏️ Modification du message   ✕");
+            replyBar.setVisibility(View.VISIBLE);
+        });
+        if (own || info.optBoolean("manage") && conv.startsWith("g_"))
+            action(sheet, d, "🗑  Supprimer", () -> a.confirm("Supprimer ce message ?", () -> delete(key, content, own)));
+        if (extra != null) action(sheet, d, "👤  Membre", extra);
+        d.setContentView(sheet);
+        d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        d.getWindow().setLayout(-1, -2);
+        d.getWindow().setGravity(Gravity.BOTTOM);
+        d.show();
+    }
+
+    private void action(LinearLayout sheet, Dialog d, String label, Runnable run) {
+        TextView t = a.text(sheet, label, 16, 0xFFEDEDED);
+        t.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
+        t.setOnClickListener(v -> { d.dismiss(); run.run(); });
+    }
+
+    private void delete(String key, String content, boolean own) {
+        String c = conv, path = meta(content).optString("p");
+        a.run(() -> {
+            a.rpc("sychat_edit", new JSONObject().put("p_conv", c).put("p_msg", key).put("p_content", "").put("p_deleted", true));
+            if (own && !path.isEmpty()) try { transfer("DELETE", path, null, null); } catch (Exception ignored) { }
+            return null;
+        }, x -> refresh.run());
     }
 
     private void react(String key, String emoji) {
@@ -228,7 +337,7 @@ final class V20 {
     private byte[] transfer(String method, String path, byte[] data, String type) throws Exception {
         a.rpc("sychat_can_conv", new JSONObject().put("p_conv", path.substring(0, path.indexOf('/')))); // renouvelle la session
         HttpURLConnection c = (HttpURLConnection) new URL(MainActivity.BASE + "/storage/v1/object/"
-                + (data == null ? "authenticated/" : "") + "sychat-media/" + path).openConnection();
+                + (method.equals("GET") ? "authenticated/" : "") + "sychat-media/" + path).openConnection();
         c.setRequestMethod(method);
         c.setConnectTimeout(15000);
         c.setReadTimeout(60000);
@@ -354,25 +463,70 @@ final class V20 {
         } catch (Exception ignored) { }
     }
 
-    void header(LinearLayout head) {
+    void header(LinearLayout head, String name, Runnable back, java.util.function.Consumer<View> menu) {
         head.removeAllViews();
         JSONObject s = info.optJSONObject("style");
-        if (s == null) return;
+        if (s == null) s = new JSONObject();
+        LinearLayout top = new LinearLayout(a);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        TextView arrow = a.text(top, "‹", 32, 0xFFEDEDED);
+        arrow.setLayoutParams(new LinearLayout.LayoutParams(a.dp(32), -2));
+        arrow.setOnClickListener(v -> back.run());
+        if (!s.isNull("name") && !s.optString("name").isEmpty()) name = s.optString("name");
+        TextView face = new TextView(a);
+        face.setText(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase());
+        face.setTextSize(19);
+        face.setTextColor(0xFF000000);
+        face.setGravity(Gravity.CENTER);
+        face.setBackground(a.round(MainActivity.ORANGE));
+        Bitmap avatar = s.isNull("avatar") ? null : decode(s.optString("avatar"));
+        if (avatar != null) {
+            face.setText("");
+            face.setBackground(new android.graphics.drawable.BitmapDrawable(a.getResources(), avatar));
+            face.setClipToOutline(true);
+            face.setOutlineProvider(oval(0));
+        }
+        top.addView(face, new LinearLayout.LayoutParams(a.dp(44), a.dp(44)));
+        LinearLayout titles = a.column();
+        titles.setPadding(a.dp(12), 0, 0, 0);
+        top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView title = a.text(titles, name, 19, 0xFFEDEDED);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setSingleLine(true);
+        String description = s.isNull("description") ? "" : s.optString("description");
+        String sub = (s.optInt("boosts") > 0 ? "🚀 " + s.optInt("boosts") + " Boosts  " : "") + description;
+        if (!sub.isEmpty()) {
+            TextView t = a.text(titles, sub, 12, 0xFF9A9AA2);
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        TextView more = a.text(top, "⋮", 26, 0xFFEDEDED);
+        more.setGravity(Gravity.CENTER);
+        more.setLayoutParams(new LinearLayout.LayoutParams(a.dp(40), a.dp(44)));
+        more.setOnClickListener(menu::accept);
         Bitmap banner = s.isNull("banner") ? null : decode(s.optString("banner"));
         if (banner != null) {
             ImageView image = new ImageView(a);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             image.setImageBitmap(banner);
-            head.addView(image, new LinearLayout.LayoutParams(-1, a.dp(90)));
+            image.setClipToOutline(true);
+            image.setOutlineProvider(oval(a.dp(16)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(80));
+            lp.topMargin = a.dp(10);
+            head.addView(image, lp);
         }
-        Bitmap avatar = s.isNull("avatar") ? null : decode(s.optString("avatar"));
-        if (avatar != null) {
-            ImageView image = new ImageView(a);
-            image.setImageBitmap(avatar);
-            head.addView(image, new LinearLayout.LayoutParams(a.dp(48), a.dp(48)));
-        }
-        if (!s.isNull("description") && !s.optString("description").isEmpty()) a.text(head, s.optString("description"), 13, 0xFF9A9AA2);
-        if (s.optInt("boosts") > 0) a.text(head, "🚀 " + s.optInt("boosts") + " Boosts", 12, 0xFF9A9AA2);
+    }
+
+    /** radius 0 : rond ; sinon coins arrondis. */
+    private static ViewOutlineProvider oval(int radius) {
+        return new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline o) {
+                if (radius == 0) o.setOval(0, 0, v.getWidth(), v.getHeight());
+                else o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+            }
+        };
     }
 
     /** Tag coloré à côté du pseudo. */
