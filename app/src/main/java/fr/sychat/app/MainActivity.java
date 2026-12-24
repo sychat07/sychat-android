@@ -32,7 +32,7 @@ import java.util.function.Consumer;
 public class MainActivity extends Activity {
     static final String BASE = "https://ffcmhpeyuvlkoiubkeje.supabase.co";
     static final String KEY = "sb_publishable_GBAlDGIQDgxbElI58664lg_UlI1EerC";
-    private static int ORANGE = 0xFF00E676;
+    static int ORANGE = 0xFF00E676;
     private static final int DARK = 0xFF141414, WHITE = 0xFFEDEDED;
     private SharedPreferences ui_;
     private boolean picking, pickingBanner;
@@ -43,6 +43,8 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private static final int BG = 0xFF000000;
     static boolean visible;
+    /** Vérification immédiate quand un signal arrive application ouverte. */
+    static volatile Runnable pushNow;
     private Runnable swipeLeft, swipeRight;
     private GestureDetector gestures;
     private int slide;
@@ -204,6 +206,8 @@ public class MainActivity extends Activity {
         search.setOnClickListener(v -> addFriend());
         head.addView(search, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
+        tabs(p, false);
+
         LinearLayout requestBox = column();
         p.addView(requestBox, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout list = column();
@@ -301,7 +305,7 @@ public class MainActivity extends Activity {
     private void addFriend() {
         EditText code = new EditText(this);
         code.setHint("ID Sychat de ton ami");
-        new AlertDialog.Builder(this).setTitle("Nouvelle discussion").setView(code)
+        new Popup(this).setTitle("Nouvelle discussion").setView(code)
             .setNegativeButton("Annuler", null)
             .setPositiveButton("Ajouter", (d, w) -> run(() -> {
                 JSONArray found = new JSONArray(api("POST", "/rest/v1/rpc/find_by_code",
@@ -315,13 +319,10 @@ public class MainActivity extends Activity {
     }
 
     private void chatMenu(View anchor, String friend) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, "Supprimer la conversation");
-        menu.getMenu().add(0, 4, 0, "Supprimer le contact");
-        menu.getMenu().add(0, 2, 0, "Bloquer");
-        menu.getMenu().add(0, 3, 0, "Signaler");
-        menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 1) confirm("Supprimer définitivement cette conversation de ton compte ? Elle ne sera plus visible sur tes appareils. L’autre personne conservera sa copie.", () -> {
+        int[] ids = {1, 4, 2, 3};
+        new Popup(this).setTitle("Conversation").setItems(new String[] {"Supprimer la conversation", "Supprimer le contact", "Bloquer", "Signaler"}, (menu, which) -> {
+            int choice = ids[which];
+            if (choice == 1) confirm("Supprimer définitivement cette conversation de ton compte ? Elle ne sera plus visible sur tes appareils. L’autre personne conservera sa copie.", () -> {
                 run(() -> {
                     String now = java.time.Instant.now().toString();
                     apiUpsert("/rest/v1/conversation_hidden?on_conflict=user_id,other_user_id",
@@ -331,9 +332,9 @@ public class MainActivity extends Activity {
                     return null;
                 }, x -> { toast("Conversation supprimée de ton compte"); showContacts(); });
             });
-            if (item.getItemId() == 4) confirm("Supprimer ce contact de ta liste ?", () ->
+            if (choice == 4) confirm("Supprimer ce contact de ta liste ?", () ->
                 run(() -> rpc("remove_contact", new JSONObject().put("p_id", friend)), x -> showContacts()));
-            if (item.getItemId() == 2) confirm("Bloquer cette personne ?", () -> run(() -> {
+            if (choice == 2) confirm("Bloquer cette personne ?", () -> run(() -> {
                 try {
                     api("POST", "/rest/v1/refused", new JSONObject().put("blocked_id", friend));
                 } catch (Exception e) {
@@ -341,21 +342,19 @@ public class MainActivity extends Activity {
                 }
                 return api("DELETE", "/rest/v1/contacts?contact_id=eq." + friend, null);
             }, x -> showContacts()));
-            if (item.getItemId() == 3) {
+            if (choice == 3) {
                 EditText why = new EditText(this);
                 why.setHint("Raison du signalement");
-                new AlertDialog.Builder(this).setTitle("Signaler").setView(why).setNegativeButton("Annuler", null)
+                new Popup(this).setTitle("Signaler").setView(why).setNegativeButton("Annuler", null)
                     .setPositiveButton("Envoyer", (d, w) -> run(() -> api("POST", "/rest/v1/reports",
                             new JSONObject().put("reported_id", friend).put("reason", why.getText().toString().trim())),
                         x -> toast("Signalement envoyé"))).show();
             }
-            return true;
-        });
-        menu.show();
+        }).setNegativeButton("Annuler", null).show();
     }
 
     private void confirm(String question, Runnable yes) {
-        new AlertDialog.Builder(this).setMessage(question).setNegativeButton("Annuler", null)
+        new Popup(this).setMessage(question).setNegativeButton("Annuler", null)
             .setPositiveButton("Oui", (d, w) -> yes.run()).show();
     }
 
@@ -497,7 +496,7 @@ public class MainActivity extends Activity {
             input.setText(bioView.getText());
             input.setHint("Parle un peu de toi (160 caractères)");
             input.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(160)});
-            new AlertDialog.Builder(this).setTitle("Bio").setView(input).setNegativeButton("Annuler", null)
+            new Popup(this).setTitle("Bio").setView(input).setNegativeButton("Annuler", null)
                 .setPositiveButton("Enregistrer", (d, w) -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
                         new JSONObject().put("bio", input.getText().toString().trim())),
                     x -> { toast("Bio enregistrée"); showProfile(name, code); })).show();
@@ -507,7 +506,7 @@ public class MainActivity extends Activity {
         option(p, "Changer le pseudo", () -> {
             EditText input = new EditText(this);
             input.setText(name);
-            new AlertDialog.Builder(this).setTitle("Pseudo").setView(input).setNegativeButton("Annuler", null)
+            new Popup(this).setTitle("Pseudo").setView(input).setNegativeButton("Annuler", null)
                 .setPositiveButton("OK", (d, w) -> {
                     String n = input.getText().toString().trim();
                     if (n.length() < 3 || n.length() > 20) { toast("Pseudo : 3 à 20 caractères"); return; }
@@ -520,7 +519,7 @@ public class MainActivity extends Activity {
         });
         section(p, "apparence");
         option(p, "Thème et couleurs", this::showThemeSettings);
-        option(p, "Icône de l’application", () -> new AlertDialog.Builder(this).setTitle("Icône")
+        option(p, "Icône de l’application", () -> new Popup(this).setTitle("Icône")
             .setItems(new String[] {"Sombre", "Verte", "Claire"}, (d, w) -> {
                 String[] icons = {"IconDark", "IconGreen", "IconLight"};
                 for (int pass = 0; pass < 2; pass++)
@@ -536,7 +535,7 @@ public class MainActivity extends Activity {
             if (prefs.contains("pin")) { prefs.edit().remove("pin").apply(); showProfile(name, code); return; }
             EditText input = new EditText(this);
             input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-            new AlertDialog.Builder(this).setTitle("PIN (4 à 8 chiffres)").setView(input).setNegativeButton("Annuler", null)
+            new Popup(this).setTitle("PIN (4 à 8 chiffres)").setView(input).setNegativeButton("Annuler", null)
                 .setPositiveButton("OK", (d, w) -> {
                     String n = input.getText().toString();
                     if (n.length() < 4 || n.length() > 8) { toast("4 à 8 chiffres"); return; }
@@ -764,6 +763,20 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void registerPush() {
+        if (!App.push || me == null) return;
+        com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken().addOnSuccessListener(value -> net.execute(() -> {
+            try { rpc("sychat_register_device", new JSONObject().put("p_token", value)); } catch (Exception ignored) { }
+        }));
+    }
+
+    /** Demande au serveur de réveiller les destinataires. Un échec ne bloque pas l'envoi. */
+    private void push(String kind, String target) {
+        new Thread(() -> {
+            try { http("POST", "/functions/v1/push", new JSONObject().put(kind, target)); } catch (Exception ignored) { }
+        }).start();
+    }
+
     private void showAdminPanel() {
         int asked = screen;
         run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
@@ -966,10 +979,24 @@ public class MainActivity extends Activity {
             if (a.length() == 0) { toast("Personne n’est bloqué"); return; }
             String[] names = new String[a.length()];
             for (int i = 0; i < names.length; i++) names[i] = a.optJSONObject(i).optString("pseudo");
-            new AlertDialog.Builder(this).setTitle("Toucher pour débloquer").setItems(names, (d, w) ->
+            new Popup(this).setTitle("Toucher pour débloquer").setItems(names, (d, w) ->
                 run(() -> api("DELETE", "/rest/v1/refused?blocked_id=eq." + a.optJSONObject(w).optString("id"), null),
                     x -> toast(names[w] + " débloqué"))).show();
         });
+    }
+
+    private void tabs(LinearLayout p, boolean groups) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackground(round(0xFF121214));
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        p.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        for (boolean tab : new boolean[] {false, true}) {
+            TextView t = label(bar, tab ? "Groupes" : "Conversations", 14, tab == groups ? 0xFF06120D : 0xFF9A9AA2);
+            bold(t);
+            if (tab == groups) t.setBackground(round(ORANGE));
+            t.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1));
+            if (tab != groups) t.setOnClickListener(v -> { if (tab) showGroups(); else showContacts(); });
+        }
     }
 
     private void showGroups() {
@@ -978,48 +1005,39 @@ public class MainActivity extends Activity {
         LinearLayout p = page();
         int id = screen;
         back = this::showContacts;
-        LinearLayout gh = row(p);
-        TextView backGroups = label(gh, "‹", 30, WHITE);
-        backGroups.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(46)));
-        backGroups.setOnClickListener(v -> showContacts());
-        TextView groupTitle = label(gh, "Groupes", 25, WHITE);
-        groupTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        groupTitle.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        groupTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        TextView addGroup = label(gh, "+", 29, ORANGE);
-        addGroup.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(46)));
-        addGroup.setBackground(round(DARK));
-        addGroup.setOnClickListener(v -> showGroupActions());
-        option(p, "Créer un groupe", this::createGroup);
-        option(p, "Rejoindre avec un code", () -> {
-            EditText code = new EditText(this);
-            new AlertDialog.Builder(this).setTitle("Code du groupe").setView(code).setNegativeButton("Annuler", null)
-                .setPositiveButton("Rejoindre", (d, w) -> run(() -> rpc("join_group",
-                        new JSONObject().put("p_code", code.getText().toString().trim())), x -> showGroups())).show();
-        });
+        TextView brand = label(p, "SYCHAT", 25, WHITE);
+        brand.setLetterSpacing(.08f);
+        bold(brand);
+        brand.setPadding(0, dp(6), 0, dp(20));
+        tabs(p, true);
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView plus = label(p, "+", 34, 0xFF07130F);
+        plus.setBackground(round(ORANGE));
+        LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(dp(58), dp(58));
+        plusLp.gravity = Gravity.CENTER_HORIZONTAL;
+        plusLp.topMargin = dp(10);
+        plus.setLayoutParams(plusLp);
+        plus.setOnClickListener(v -> showGroupActions());
         run(() -> new JSONArray(rpc("list_groups", new JSONObject())), a -> {
             if (id != screen) return;
-            for (int i = 0; i < a.length(); i++) {
-                JSONObject g = a.optJSONObject(i);
-                boolean joined = g.optBoolean("joined"), open = g.optBoolean("is_public");
-                LinearLayout card = row(list);
-                card.setBackground(round(0xFF171D25));
-                card.setPadding(dp(15), dp(15), dp(15), dp(15));
-                card.addView(new IconView(this, open ? "group" : "lock", ORANGE), new LinearLayout.LayoutParams(dp(36), dp(42)));
-                LinearLayout details = column();
-                details.setPadding(dp(10), 0, 0, 0);
-                label(details, g.optString("name"), 16, WHITE).setGravity(Gravity.START);
-                label(details, open ? "Groupe public" : "Groupe privé", 12, 0xFF8994A3).setGravity(Gravity.START);
-                card.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
-                label(card, joined ? "Ouvrir" : "Rejoindre", 11, joined ? ORANGE : 0xFFB8C0CC);
-                card.setOnClickListener(v -> {
-                    if (joined) showGroup(g);
-                    else run(() -> rpc("join_group", new JSONObject().put("p_code", g.optString("code"))), x -> showGroups());
-                });
+            registerPush();
+            if (a.length() == 0) text(list, "Aucun groupe. Crée-en un ou rejoins-en un avec un code.", 14, MUTED).setPadding(0, dp(30), 0, 0);
+            // Mes groupes d'abord, puis ceux que je peux rejoindre.
+            for (boolean mine : new boolean[] {true, false}) {
+                boolean titled = false;
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject g = a.optJSONObject(i);
+                    if (g.optBoolean("joined") != mine) continue;
+                    if (!titled) { section(list, mine ? "Mes groupes" : "À rejoindre"); titled = true; }
+                    String name = g.optString("name", "Groupe");
+                    entry(list, avatar(name.isEmpty() ? "?" : name), name, g.optBoolean("is_public") ? "Groupe public" : "Groupe privé", () -> {
+                        if (mine) showGroup(g);
+                        else run(() -> rpc("join_group", new JSONObject().put("p_code", g.optString("code"))), x -> showGroups());
+                    });
+                }
             }
         });
     }
@@ -1080,7 +1098,7 @@ public class MainActivity extends Activity {
         run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=code&id=eq." + me, null)), a -> {
             if (a.length() == 0) { toast("Identifiant introuvable"); return; }
             String code = a.optJSONObject(0).optString("code");
-            new AlertDialog.Builder(this).setTitle("Inviter un ami")
+            new Popup(this).setTitle("Inviter un ami")
                 .setMessage("Ton identifiant Sychat :\n" + code)
                 .setNegativeButton("Fermer", null)
                 .setPositiveButton("Copier", (d, which) -> {
@@ -1094,13 +1112,13 @@ public class MainActivity extends Activity {
     private void joinGroupByCode() {
         EditText code = new EditText(this);
         code.setHint("Code du groupe");
-        new AlertDialog.Builder(this).setTitle("Rejoindre un groupe").setView(code)
+        new Popup(this).setTitle("Rejoindre un groupe").setView(code)
             .setNegativeButton("Annuler", null)
             .setPositiveButton("Rejoindre", (dlg, which) -> run(() -> rpc("join_group", new JSONObject().put("p_code", code.getText().toString().trim())), x -> showGroups())).show();
     }
 
     private void showGroupActions() {
-        new AlertDialog.Builder(this).setTitle("Actions des groupes")
+        new Popup(this).setTitle("Actions des groupes")
             .setItems(new String[] {"Créer un groupe", "Rejoindre avec un code"}, (d, w) -> {
                 if (w == 0) createGroup(); else joinGroupByCode();
             }).show();
@@ -1122,7 +1140,7 @@ public class MainActivity extends Activity {
             toast(ui_.getBoolean("notif", true) ? "Notifications activées" : "Notifications désactivées");
             showSettings();
         });
-        option(p, "Icône de l’application", () -> new AlertDialog.Builder(this).setTitle("Icône de l’application")
+        option(p, "Icône de l’application", () -> new Popup(this).setTitle("Icône de l’application")
             .setItems(new String[] {"Sombre", "Verte", "Claire"}, (d, w) -> {
                 String[] icons = {"IconDark", "IconGreen", "IconLight"};
                 for (int i = 0; i < 3; i++) getPackageManager().setComponentEnabledSetting(new ComponentName(this, getPackageName() + "." + icons[i]), i == w ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
@@ -1134,7 +1152,7 @@ public class MainActivity extends Activity {
         option(p, prefs.contains("pin") ? "Désactiver le verrouillage PIN" : "Activer le verrouillage PIN", () -> {
             if (prefs.contains("pin")) { prefs.edit().remove("pin").apply(); toast("Verrouillage désactivé"); showSettings(); return; }
             EditText pin = new EditText(this); pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-            new AlertDialog.Builder(this).setTitle("Créer un code PIN").setView(pin).setNegativeButton("Annuler", null).setPositiveButton("Valider", (d,w) -> { String value=pin.getText().toString(); if(value.length()<4||value.length()>8){toast("Entre 4 à 8 chiffres");return;} prefs.edit().putString("pin",hash(value)).apply(); showSettings(); }).show();
+            new Popup(this).setTitle("Créer un code PIN").setView(pin).setNegativeButton("Annuler", null).setPositiveButton("Valider", (d,w) -> { String value=pin.getText().toString(); if(value.length()<4||value.length()>8){toast("Entre 4 à 8 chiffres");return;} prefs.edit().putString("pin",hash(value)).apply(); showSettings(); }).show();
         });
         if (Build.VERSION.SDK_INT >= 28) option(p, prefs.getBoolean("bio", false) ? "Verrouillage par empreinte : activé" : "Verrouillage par empreinte : désactivé", () -> {
             boolean enable = !prefs.getBoolean("bio", false);
@@ -1181,52 +1199,122 @@ public class MainActivity extends Activity {
         return line;
     }
 
+    /** Médailles dessinées sur une grille de 100 x 100. */
     private final class BadgeGlyph extends View {
         private final String kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int tint;
         BadgeGlyph(Context context, String kind, int tint) { super(context); this.kind = kind; this.tint = tint; }
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(cx, cy);
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float side = Math.min(getWidth(), getHeight());
+            c.translate((getWidth() - side) / 2f, (getHeight() - side) / 2f);
+            c.scale(side / 100f, side / 100f);
+            int light = mix(tint, 0xFFFFFFFF, .35f), dark = mix(tint, 0xFF000000, .35f);
+
+            Path base = new Path();
+            if ("verified".equals(kind)) {
+                // Sceau à douze pointes arrondies.
+                for (int i = 0; i <= 12; i++) {
+                    double a = Math.PI * 2 * i / 12, mid = a - Math.PI / 12;
+                    float x = 50 + (float) Math.cos(a) * 41, y = 50 + (float) Math.sin(a) * 41;
+                    if (i == 0) base.moveTo(x, y);
+                    else base.quadTo(50 + (float) Math.cos(mid) * 54, 50 + (float) Math.sin(mid) * 54, x, y);
+                }
+                base.close();
+            } else if ("admin".equals(kind)) {
+                polygon(base, 50,2, 92,26, 92,74, 50,98, 8,74, 8,26);
+            } else if ("moderator".equals(kind)) {
+                base.moveTo(50, 3); base.lineTo(91, 17); base.lineTo(88, 55);
+                base.quadTo(83, 82, 50, 98); base.quadTo(17, 82, 12, 55);
+                base.lineTo(9, 17); base.close();
+            } else if ("founder".equals(kind)) {
+                polygon(base, 24,8, 76,8, 98,37, 50,96, 2,37);
+            } else if ("early".equals(kind)) {
+                // Rubans sous la médaille.
+                Path ribbons = new Path();
+                polygon(ribbons, 22,55, 44,68, 34,99, 27,88, 14,91);
+                polygon(ribbons, 78,55, 56,68, 66,99, 73,88, 86,91);
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(dark);
+                c.drawPath(ribbons, paint);
+                base.addCircle(50, 43, 41, Path.Direction.CW);
+            } else {
+                base.addRoundRect(6, 6, 94, 94, 30, 30, Path.Direction.CW);
+            }
+
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor((tint & 0x00FFFFFF) | 0x26000000);
-            canvas.drawCircle(cx, cy, r, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1));
-            paint.setColor((tint & 0x00FFFFFF) | 0x80000000);
-            canvas.drawCircle(cx, cy, r - dp(1), paint);
-            // Dessin sur une grille de 24 x 24 centrée.
-            canvas.translate(cx, cy);
-            canvas.scale(r / 20f, r / 20f);
-            canvas.translate(-12, -12);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2);
+            paint.setShader(new LinearGradient(15, 5, 85, 95, light, dark, Shader.TileMode.CLAMP));
+            c.drawPath(base, paint);
+            paint.setShader(null);
+
+            paint.setColor(0xFFFFFFFF);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setColor(tint);
-            Path path = new Path();
+            Path mark = new Path();
             if ("verified".equals(kind)) {
-                shape(path, 12,2, 20,5, 19,15, 12,22, 5,15, 4,5);
-                path.moveTo(8,12); path.lineTo(11,15); path.lineTo(16,9);
+                mark.moveTo(31, 51); mark.lineTo(44, 64); mark.lineTo(70, 37);
+                stroke(c, mark, 11);
             } else if ("admin".equals(kind)) {
-                shape(path, 3,17, 2,6, 8,11, 12,4, 16,11, 22,6, 21,17);
-                path.moveTo(4,21); path.lineTo(20,21);
-            } else if ("founder".equals(kind)) {
-                shape(path, 12,2, 15,9, 22,9.5f, 16.5f,14, 18.5f,21, 12,17, 5.5f,21, 7.5f,14, 2,9.5f, 9,9);
+                polygon(mark, 27,65, 23,36, 39,49, 50,29, 61,49, 77,36, 73,65);
+                c.drawPath(mark, paint);
+                c.drawRoundRect(27, 69, 73, 76, 3, 3, paint);
+                c.drawCircle(23, 33, 4.5f, paint); c.drawCircle(50, 25, 4.5f, paint); c.drawCircle(77, 33, 4.5f, paint);
             } else if ("moderator".equals(kind)) {
-                shape(path, 12,2, 20,5, 19,15, 12,22, 5,15, 4,5);
-                path.moveTo(12,7); path.lineTo(12,16);
+                star(mark, 50, 48, 25);
+                c.drawPath(mark, paint);
+            } else if ("founder".equals(kind)) {
+                paint.setAlpha(210);
+                polygon(mark, 33,37, 67,37, 50,82);
+                c.drawPath(mark, paint);
+                Path facets = new Path();
+                facets.moveTo(6, 37); facets.lineTo(94, 37);
+                facets.moveTo(24, 10); facets.lineTo(33, 37); facets.lineTo(50, 10); facets.lineTo(67, 37); facets.lineTo(76, 10);
+                paint.setAlpha(170);
+                stroke(c, facets, 3);
+            } else if ("early".equals(kind)) {
+                paint.setAlpha(110);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(3);
+                c.drawCircle(50, 43, 32, paint);
+                paint.setAlpha(255);
+                mark.moveTo(39, 33); mark.lineTo(53, 23); mark.lineTo(53, 62);
+                stroke(c, mark, 10);
             } else {
-                shape(path, 12,2, 21,7, 21,17, 12,22, 3,17, 3,7);
-                path.addCircle(12, 12, 3, Path.Direction.CW);
+                // Étincelle.
+                mark.moveTo(50, 20); mark.quadTo(55, 45, 80, 50); mark.quadTo(55, 55, 50, 80);
+                mark.quadTo(45, 55, 20, 50); mark.quadTo(45, 45, 50, 20); mark.close();
+                c.drawPath(mark, paint);
             }
-            canvas.drawPath(path, paint);
         }
-        private void shape(Path path, float... xy) {
+
+        private void stroke(Canvas c, Path path, float width) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(width);
+            c.drawPath(path, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+        private void polygon(Path path, float... xy) {
             path.moveTo(xy[0], xy[1]);
             for (int i = 2; i < xy.length; i += 2) path.lineTo(xy[i], xy[i + 1]);
             path.close();
+        }
+        private void star(Path path, float cx, float cy, float r) {
+            for (int i = 0; i < 10; i++) {
+                double a = -Math.PI / 2 + Math.PI * i / 5;
+                float radius = i % 2 == 0 ? r : r * .45f;
+                float x = cx + (float) Math.cos(a) * radius, y = cy + (float) Math.sin(a) * radius;
+                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            path.close();
+        }
+        private int mix(int a, int b, float t) {
+            int out = 0xFF000000;
+            for (int shift = 0; shift <= 16; shift += 8)
+                out |= (int) (((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t) << shift;
+            return out;
         }
     }
 
@@ -1276,13 +1364,13 @@ public class MainActivity extends Activity {
 
     private int parseBadgeColor(String value, String key) {
         try { if(value != null && value.matches("#?([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")) return android.graphics.Color.parseColor(value.startsWith("#")?value:"#"+value); } catch(Exception ignored) {}
-        if("admin".equals(key)) return 0xFFFFC857; if("founder".equals(key)) return 0xFFB58CFF; if("verified".equals(key)) return 0xFF55B7FF; if("moderator".equals(key)) return 0xFF55D6A0; return ORANGE;
+        if("early".equals(key)) return 0xFFFF8A3D; if("admin".equals(key)) return 0xFFFFC857; if("founder".equals(key)) return 0xFFB58CFF; if("verified".equals(key)) return 0xFF55B7FF; if("moderator".equals(key)) return 0xFF55D6A0; return ORANGE;
     }
 
     private void createGroup() {
         EditText name = new EditText(this);
         name.setHint("Nom (3 à 30 caractères)");
-        new AlertDialog.Builder(this).setTitle("Nouveau groupe").setView(name)
+        new Popup(this).setTitle("Nouveau groupe").setView(name)
             .setPositiveButton("Privé", (d, w) -> create(name.getText().toString().trim(), false))
             .setNeutralButton("Public", (d, w) -> create(name.getText().toString().trim(), true))
             .setNegativeButton("Annuler", null).show();
@@ -1343,14 +1431,14 @@ public class MainActivity extends Activity {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
             run(() -> rpc("send_group", new JSONObject().put("p_id", group).put("p_content", text)),
-                x -> { input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
+                x -> { push("group", group); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
         });
         poll.run();
     }
 
     private void memberMenu(String group, String user, String name, boolean owner) {
         String[] actions = owner ? new String[] {"Signaler", "Bloquer", "Exclure du groupe"} : new String[] {"Signaler", "Bloquer"};
-        new AlertDialog.Builder(this).setTitle(name).setItems(actions, (d, w) -> {
+        new Popup(this).setTitle(name).setItems(actions, (d, w) -> {
             if (w == 0) run(() -> api("POST", "/rest/v1/reports",
                     new JSONObject().put("reported_id", user).put("reason", "Message dans le groupe " + group)), x -> toast("Signalement envoyé"));
             if (w == 1) run(() -> api("POST", "/rest/v1/refused", new JSONObject().put("blocked_id", user)), x -> toast("Bloqué"));
@@ -1475,6 +1563,7 @@ public class MainActivity extends Activity {
 
     private void logout() {
         prefs.edit().clear().apply();
+        if (App.push) com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
         badgeCache = null;
         myPhoto = myName = null;
         online = null;
@@ -1576,7 +1665,7 @@ public class MainActivity extends Activity {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
             run(() -> api("POST", "/rest/v1/messages", new JSONObject().put("recipient_id", friend).put("content", text)),
-                x -> { input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
+                x -> { push("to", friend); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
         });
         run(() -> {
             try {
@@ -1619,14 +1708,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() { super.onPause(); visible = false; ui.removeCallbacksAndMessages(null); watcher.removeCallbacks(watch); watcher.removeCallbacks(presence);
+    protected void onPause() { super.onPause(); visible = false; pushNow = null; ui.removeCallbacksAndMessages(null); watcher.removeCallbacks(watch); watcher.removeCallbacks(presence);
         if (me != null) net.execute(() -> {
             try { api("POST", "/rest/v1/rpc/sychat_offline", new JSONObject()); } catch (Exception ignored) { }
         });
     }
 
     @Override
-    protected void onResume() { super.onResume(); visible = true; if (poll != null) poll.run(); watcher.removeCallbacks(watch); watcher.postDelayed(watch, 5000); watcher.removeCallbacks(presence); watcher.post(presence); }
+    protected void onResume() { super.onResume(); visible = true; if (poll != null) poll.run(); watcher.removeCallbacks(watch); watcher.postDelayed(watch, 5000); watcher.removeCallbacks(presence); watcher.post(presence);
+        pushNow = () -> watcher.post(() -> { watcher.removeCallbacks(watch); watcher.post(watch); });
+        registerPush(); }
 
     @Override
     public void onBackPressed() { if (back != null) { back.run(); return; } if (me == null) { super.onBackPressed(); return; } if (peer != null) showContacts(); else super.onBackPressed(); }

@@ -20,7 +20,7 @@ public class Notifier extends JobService {
     public boolean onStartJob(JobParameters job) {
         new Thread(() -> {
             try { checkUpdate(); } catch (Exception ignored) { /* réessai au prochain passage */ }
-            try { background(); } catch (Exception ignored) { /* réessai au prochain passage */ }
+            try { background(this); } catch (Exception ignored) { /* réessai au prochain passage */ }
             jobFinished(job, false);
         }).start();
         return true;
@@ -29,20 +29,20 @@ public class Notifier extends JobService {
     @Override
     public boolean onStopJob(JobParameters job) { return false; }
 
-    private void background() throws Exception {
-        SharedPreferences prefs = getSharedPreferences("session", MODE_PRIVATE);
+    static synchronized void background(Context context) throws Exception {
+        SharedPreferences prefs = context.getSharedPreferences("session", Context.MODE_PRIVATE);
         String me = prefs.getString("me", null);
-        if (me == null || MainActivity.visible || !enabled(this)) return;
+        if (me == null || MainActivity.visible || !enabled(context)) return;
         JSONObject s = new JSONObject(http(MainActivity.BASE + "/auth/v1/token?grant_type=refresh_token",
                 new JSONObject().put("refresh_token", prefs.getString("refresh", "")), null));
         if (!me.equals(prefs.getString("me", null))) return;
         prefs.edit().putString("refresh", s.getString("refresh_token")).apply();
         String token = s.getString("access_token");
-        check(this, (path, body) -> http(MainActivity.BASE + path, body, token), null);
+        check(context, (path, body) -> http(MainActivity.BASE + path, body, token), null);
     }
 
     /** openId : conversation à l'écran, qui ne doit pas notifier. */
-    static void check(Context context, Api api, String openId) throws Exception {
+    static synchronized void check(Context context, Api api, String openId) throws Exception {
         if (!enabled(context)) return;
         SharedPreferences prefs = context.getSharedPreferences("session", MODE_PRIVATE);
         String me = prefs.getString("me", null);
