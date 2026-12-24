@@ -49,7 +49,7 @@ final class V20 {
 
     static String preview(String content) {
         String type = meta(content).optString("m");
-        return type.equals("img") ? "📷 Photo" : type.equals("vid") ? "🎬 Vidéo" : body(content);
+        return type.equals("img") ? "Photo" : type.equals("vid") ? "Vidéo" : body(content);
     }
 
     /** Ajoute la citation en cours au texte à envoyer. */
@@ -74,7 +74,7 @@ final class V20 {
         editing = null;
         reactions = new JSONArray();
         edits = new JSONArray();
-        replyBar = a.text(page, "", 13, 0xFF9A9AA2);
+        replyBar = a.text(page, "", 13, MainActivity.t(0xFF9A9AA2));
         replyBar.setPadding(a.dp(8), a.dp(6), a.dp(8), 0);
         replyBar.setVisibility(View.GONE);
         replyBar.setOnClickListener(v -> {
@@ -89,9 +89,9 @@ final class V20 {
         TextView plus = new TextView(a);
         plus.setText("+");
         plus.setTextSize(26);
-        plus.setTextColor(0xFFEDEDED);
+        plus.setTextColor(MainActivity.t(0xFFEDEDED));
         plus.setGravity(Gravity.CENTER);
-        plus.setBackground(a.round(0xFF141414));
+        plus.setBackground(a.round(MainActivity.t(0xFF141414)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(48), a.dp(48));
         lp.rightMargin = a.dp(8);
         bar.addView(plus, 0, lp);
@@ -146,13 +146,13 @@ final class V20 {
             if (e.optBoolean("deleted") && (author_ || e.optBoolean("manager"))) deleted = true;
             else if (author_ && !e.optBoolean("deleted")) { content = e.optString("content"); edited = true; }
         }
-        if (deleted) content = "🚫 Message supprimé";
+        if (deleted) content = "Message supprimé";
         String shownText = content;
         JSONObject meta = meta(content);
         LinearLayout box = a.column();
-        box.setBackground(a.round(own ? MainActivity.ORANGE : 0xFF141414));
+        box.setBackground(a.round(own ? MainActivity.ORANGE : MainActivity.t(0xFF141414)));
         box.setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9));
-        int color = own ? 0xFF000000 : 0xFFEDEDED;
+        int color = own ? 0xFF000000 : MainActivity.t(0xFFEDEDED);
         if (meta.has("q")) line(box, "↪ " + meta.optString("a") + " : " + meta.optString("q"), 12, color).setAlpha(.7f);
         String type = meta.optString("m"), path = meta.optString("p");
         if (type.equals("img")) {
@@ -179,7 +179,7 @@ final class V20 {
                 String quote = preview(shownText);
                 reply = new JSONObject().put("a", author).put("q", quote.length() > 60 ? quote.substring(0, 60) + "…" : quote);
                 editing = null;
-                replyBar.setText("↪ Réponse à " + author + " : " + reply.optString("q") + "   ✕");
+                replyBar.setText("Réponse à " + author + " : " + reply.optString("q") + "   ✕");
                 replyBar.setVisibility(View.VISIBLE);
             } catch (JSONException ignored) { }
         };
@@ -240,7 +240,7 @@ final class V20 {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout sheet = a.column();
         sheet.setPadding(a.dp(12), a.dp(14), a.dp(12), a.dp(12));
-        sheet.setBackground(a.round(0xFF1B1B1F));
+        sheet.setBackground(a.round(MainActivity.t(0xFF1B1B1F)));
         String[] emojis = {"👍", "👎", "❤️", "🔥", "😂", "🤣", "😊", "😍", "😎", "🤔", "😮", "😱",
                 "😢", "😭", "😡", "🤬", "💀", "🤡", "👀", "🙏", "👏", "💪", "🎉", "💯"};
         LinearLayout row = null;
@@ -258,21 +258,21 @@ final class V20 {
             row.addView(t, new LinearLayout.LayoutParams(0, a.dp(46), 1));
         }
         action(sheet, d, "↪  Répondre", answer);
-        action(sheet, d, "📋  Copier", () -> a.getSystemService(android.content.ClipboardManager.class)
+        action(sheet, d, "Copier", () -> a.getSystemService(android.content.ClipboardManager.class)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Message", body(content))));
-        if (own) action(sheet, d, "✏️  Modifier", () -> {
+        if (own) action(sheet, d, "Modifier", () -> {
             reply = null;
             editing = key;
             editMeta = content.substring(0, content.length() - body(content).length());
             input.setText(body(content));
             input.setSelection(input.length());
             input.requestFocus();
-            replyBar.setText("✏️ Modification du message   ✕");
+            replyBar.setText("Modification du message   ✕");
             replyBar.setVisibility(View.VISIBLE);
         });
         if (own || info.optBoolean("manage") && conv.startsWith("g_"))
-            action(sheet, d, "🗑  Supprimer", () -> a.confirm("Supprimer ce message ?", () -> delete(key, content, own)));
-        if (extra != null) action(sheet, d, "👤  Membre", extra);
+            action(sheet, d, "Supprimer", () -> a.confirm("Supprimer ce message ?", () -> delete(key, content, own)));
+        if (extra != null) action(sheet, d, "Membre", extra);
         d.setContentView(sheet);
         d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         d.getWindow().setLayout(-1, -2);
@@ -281,7 +281,7 @@ final class V20 {
     }
 
     private void action(LinearLayout sheet, Dialog d, String label, Runnable run) {
-        TextView t = a.text(sheet, label, 16, 0xFFEDEDED);
+        TextView t = a.text(sheet, label, 16, MainActivity.t(0xFFEDEDED));
         t.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
         t.setOnClickListener(v -> { d.dismiss(); run.run(); });
     }
@@ -317,8 +317,8 @@ final class V20 {
         for (java.util.Map.Entry<String, Integer> e : count.entrySet()) label.append(e.getKey()).append(' ').append(e.getValue()).append("  ");
         TextView t = new TextView(a);
         t.setText(label.toString().trim());
-        t.setTextColor(0xFFEDEDED);
-        t.setBackground(a.round(0xFF222226));
+        t.setTextColor(MainActivity.t(0xFFEDEDED));
+        t.setBackground(a.round(MainActivity.t(0xFF222226)));
         t.setPadding(a.dp(10), a.dp(3), a.dp(10), a.dp(3));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.gravity = gravity;
@@ -469,7 +469,7 @@ final class V20 {
         LinearLayout top = new LinearLayout(a);
         top.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        TextView arrow = a.text(top, "‹", 32, 0xFFEDEDED);
+        TextView arrow = a.text(top, "‹", 32, MainActivity.t(0xFFEDEDED));
         arrow.setLayoutParams(new LinearLayout.LayoutParams(a.dp(32), -2));
         arrow.setOnClickListener(v -> back.run());
         if (!s.isNull("name") && !s.optString("name").isEmpty()) name = s.optString("name");
@@ -490,17 +490,17 @@ final class V20 {
         LinearLayout titles = a.column();
         titles.setPadding(a.dp(12), 0, 0, 0);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView title = a.text(titles, name, 19, 0xFFEDEDED);
+        TextView title = a.text(titles, name, 19, MainActivity.t(0xFFEDEDED));
         title.setTypeface(null, Typeface.BOLD);
         title.setSingleLine(true);
         String description = s.isNull("description") ? "" : s.optString("description");
-        String sub = (s.optInt("boosts") > 0 ? "🚀 " + s.optInt("boosts") + " Boosts  " : "") + description;
+        String sub = (s.optInt("boosts") > 0 ? "" + s.optInt("boosts") + " Boosts  " : "") + description;
         if (!sub.isEmpty()) {
-            TextView t = a.text(titles, sub, 12, 0xFF9A9AA2);
+            TextView t = a.text(titles, sub, 12, MainActivity.t(0xFF9A9AA2));
             t.setSingleLine(true);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
-        TextView more = a.text(top, "⋮", 26, 0xFFEDEDED);
+        TextView more = a.text(top, "⋮", 26, MainActivity.t(0xFFEDEDED));
         more.setGravity(Gravity.CENTER);
         more.setLayoutParams(new LinearLayout.LayoutParams(a.dp(40), a.dp(44)));
         more.setOnClickListener(menu::accept);
@@ -606,15 +606,15 @@ final class V20 {
 
     /** Onglet Boost : solde, abonnement et achat. */
     void boostPage(LinearLayout p, int screen) {
-        TextView balance = a.text(p, "Chargement…", 30, 0xFFEDEDED);
-        TextView status = a.text(p, "", 14, 0xFF9A9AA2);
-        a.text(p, "\n1. Indique l’ID du compte à booster\n2. Paie avec PayPal et écris cet ID dans le message du paiement\n3. L’administrateur vérifie puis active (2 Boosts par mois)\n", 14, 0xFFEDEDED);
+        TextView balance = a.text(p, "Chargement…", 30, MainActivity.t(0xFFEDEDED));
+        TextView status = a.text(p, "", 14, MainActivity.t(0xFF9A9AA2));
+        a.text(p, "\n1. Indique l’ID du compte à booster\n2. Paie avec PayPal et écris cet ID dans le message du paiement\n3. L’administrateur vérifie puis active (2 Boosts par mois)\n", 14, MainActivity.t(0xFFEDEDED));
         EditText code = new EditText(a);
         code.setHint("Ton ID SyChat");
         code.setHintTextColor(0xFF777777);
-        code.setTextColor(0xFFEDEDED);
+        code.setTextColor(MainActivity.t(0xFFEDEDED));
         code.setSingleLine(true);
-        code.setBackground(a.round(0xFF141414));
+        code.setBackground(a.round(MainActivity.t(0xFF141414)));
         code.setPadding(a.dp(18), a.dp(14), a.dp(18), a.dp(14));
         p.addView(code, new LinearLayout.LayoutParams(-1, -2));
         Button pay = a.button(p, "Acheter avec PayPal", MainActivity.ORANGE);
@@ -622,7 +622,7 @@ final class V20 {
         a.run(() -> new JSONObject(a.rpc("sychat_boost_status", new JSONObject())), s -> {
             if (screen != a.screen) return;
             price[0] = s.optString("price");
-            balance.setText("🚀 " + (s.optBoolean("admin") ? "Boosts illimités" : s.optInt("balance") + " Boosts restants"));
+            balance.setText("" + (s.optBoolean("admin") ? "Boosts illimités" : s.optInt("balance") + " Boosts restants"));
             status.setText((s.isNull("expires") ? "Aucun abonnement actif" : "Abonnement actif jusqu’au " + s.optString("expires"))
                     + " · " + price[0] + "/mois");
             pay.setText("Acheter avec PayPal (" + price[0] + ")");
@@ -657,14 +657,14 @@ final class V20 {
 
     /** Administration : demandes en attente. */
     void requests(LinearLayout p, int screen, Runnable reload) {
-        a.text(p, "Vérifie que le paiement est bien arrivé sur PayPal avant d’activer.", 13, 0xFF9A9AA2);
+        a.text(p, "Vérifie que le paiement est bien arrivé sur PayPal avant d’activer.", 13, MainActivity.t(0xFF9A9AA2));
         a.run(() -> new JSONArray(a.rpc("sychat_requests_list", new JSONObject())), list -> {
             if (screen != a.screen) return;
-            if (list.length() == 0) a.text(p, "Aucune demande.", 14, 0xFF9A9AA2);
+            if (list.length() == 0) a.text(p, "Aucune demande.", 14, MainActivity.t(0xFF9A9AA2));
             for (int i = 0; i < list.length(); i++) {
                 JSONObject r = list.optJSONObject(i);
                 String label = r.optString("pseudo") + " · ID " + r.optString("code");
-                Button b = a.button(p, label + " · " + r.optString("date"), 0xFF141414);
+                Button b = a.button(p, label + " · " + r.optString("date"), MainActivity.t(0xFF141414));
                 b.setOnClickListener(v -> new Popup(a).setTitle(label)
                         .setMessage("Demandé par " + r.optString("from_pseudo"))
                         .setPositiveButton("Activer 1 mois", (d, w) -> change("sychat_request_done",

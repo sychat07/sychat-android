@@ -33,7 +33,17 @@ public class MainActivity extends Activity {
     static final String BASE = "https://ffcmhpeyuvlkoiubkeje.supabase.co";
     static final String KEY = "sb_publishable_GBAlDGIQDgxbElI58664lg_UlI1EerC";
     static int ORANGE = 0xFF00E676;
-    private static final int DARK = 0xFF141414, WHITE = 0xFFEDEDED;
+    static boolean LIGHT;
+    static int t(int c) {
+        if (!LIGHT) return c;
+        switch (c) {
+            case 0xFFEDEDED: return 0xFF161616;
+            case 0xFF9A9AA2: case 0xFFB8B8C0: case 0xFFB8B8B8: case 0xFF999999: return 0xFF5F636B;
+            case 0xFFE6EAF0: return 0xFFD6DBE6;
+            default: return 0xFFECEEF2;
+        }
+    }
+    private static int DARK = 0xFF141414, WHITE = 0xFFEDEDED;
     private SharedPreferences ui_;
     boolean picking;
     private boolean pickingBanner;
@@ -46,7 +56,7 @@ public class MainActivity extends Activity {
     private final android.util.LruCache<String, Bitmap> circles = new android.util.LruCache<>(60);
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private static final int BG = 0xFF000000;
+    private static int BG = 0xFF000000;
     static boolean visible;
     /** Vérification immédiate quand un signal arrive application ouverte. */
     static volatile Runnable pushNow;
@@ -106,6 +116,10 @@ public class MainActivity extends Activity {
         ui_ = getSharedPreferences("ui", MODE_PRIVATE);
         ORANGE = ui_.getInt("accent", 0xFF00E676);
         me = prefs.getString("me", null);
+        LIGHT = ui_.getBoolean("light", false);
+        BG = LIGHT ? 0xFFFFFFFF : 0xFF000000;
+        DARK = t(0xFF141414); WHITE = t(0xFFEDEDED); CARD = t(0xFF121214); MUTED = t(0xFF9A9AA2);
+        if (LIGHT) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         checkUpdate();
@@ -137,7 +151,7 @@ public class MainActivity extends Activity {
         logo.setImageResource(R.drawable.logo);
         p.addView(logo, new LinearLayout.LayoutParams(-1, dp(120)));
         label(p, title, 30, WHITE);
-        label(p, subtitle, 15, 0xFF999999);
+        label(p, subtitle, 15, t(0xFF999999));
         return p;
     }
 
@@ -150,7 +164,7 @@ public class MainActivity extends Activity {
             save(new JSONObject(http("POST", "/auth/v1/token?grant_type=password", b)));
             return null;
         }, x -> showContacts()));
-        button(p, "Pas de compte ? Créer un compte", 0xFF000000).setOnClickListener(v -> showSignup());
+        button(p, "Pas de compte ? Créer un compte", BG).setOnClickListener(v -> showSignup());
     }
 
     private void showSignup() {
@@ -303,7 +317,7 @@ public class MainActivity extends Activity {
                 item.setOnLongClickListener(v -> { chatMenu(v, friend); return true; });
                 item.setOnClickListener(v -> { friendPhoto = pic; showChat(friend, name); });
                 View line = new View(this);
-                line.setBackgroundColor(0xFF202020);
+                line.setBackgroundColor(t(0xFF202020));
                 LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(-1, dp(1));
                 lineLp.leftMargin = dp(58);
                 list.addView(line, lineLp);
@@ -420,7 +434,7 @@ public class MainActivity extends Activity {
         label(box, o.optString("content"), 15, WHITE).setMaxLines(3);
         LinearLayout choices = row(box);
         for (boolean accept : new boolean[] {true, false}) {
-            Button b = button(choices, accept ? "Accepter" : "Refuser", accept ? ORANGE : 0xFF333333);
+            Button b = button(choices, accept ? "Accepter" : "Refuser", accept ? ORANGE : t(0xFF333333));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1);
             lp.setMargins(dp(4), 0, dp(4), 0);
             b.setLayoutParams(lp);
@@ -465,7 +479,7 @@ public class MainActivity extends Activity {
         p.addView(big, size);
         nameLine(p, me, name, 24, true);
         label(p, "ID " + code, 13, ORANGE);
-        TextView bioView = label(p, "", 14, 0xFFB8B8C0);
+        TextView bioView = label(p, "", 14, t(0xFFB8B8C0));
         section(p, "badges du profil");
         LinearLayout badgeRow = column();
         p.addView(badgeRow, new LinearLayout.LayoutParams(-1, -2));
@@ -575,7 +589,7 @@ public class MainActivity extends Activity {
     }
 
 
-    private static final int CARD = 0xFF121214, MUTED = 0xFF9A9AA2;
+    private static int CARD = 0xFF121214, MUTED = 0xFF9A9AA2;
 
     TextView text(LinearLayout p, String value, int size, int color) {
         TextView t = label(p, value, size, color);
@@ -639,7 +653,7 @@ public class MainActivity extends Activity {
 
     private View tileIcon(String kind) {
         IconView i = new IconView(this, kind, ORANGE);
-        i.setBackground(round(0xFF1E1E22));
+        i.setBackground(round(t(0xFF1E1E22)));
         return i;
     }
 
@@ -757,6 +771,9 @@ public class MainActivity extends Activity {
             statusLine(p, userId);
             label(p, "ID " + user.optString("code"), 13, ORANGE);
             String bio = user.isNull("bio") ? "" : user.optString("bio");
+            TextView mood = label(p, "", 15, ORANGE);
+            run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=status_text&id=eq." + userId, null)),
+                r -> { if (r.length() > 0 && !r.optJSONObject(0).isNull("status_text")) mood.setText(r.optJSONObject(0).optString("status_text")); });
             section(p, "Bio");
             text(card(p), bio.isEmpty() ? "Pas encore de bio." : bio, 15, bio.isEmpty() ? MUTED : WHITE);
             section(p, "Badges");
@@ -889,7 +906,7 @@ public class MainActivity extends Activity {
                 String key = d.optString("badge_key"), title = d.optString("name");
                 boolean got = has.contains(key);
                 LinearLayout c = badgeCard(list, title, d.optString("description"), d.optString("color"), key);
-                Button b = button(c, got ? "Retirer" : "Attribuer", got ? 0xFF26262B : ORANGE);
+                Button b = button(c, got ? "Retirer" : "Attribuer", got ? t(0xFF26262B) : ORANGE);
                 b.setMinHeight(0);
                 b.setMinimumHeight(0);
                 b.setLayoutParams(new LinearLayout.LayoutParams(dp(100), dp(40)));
@@ -981,7 +998,7 @@ public class MainActivity extends Activity {
                 }
                 LinearLayout actions = row(c);
                 for (String status : new String[] {"reviewed", "closed"}) {
-                    Button b = button(actions, status.equals("reviewed") ? "Examiné" : "Clôturer", status.equals("reviewed") ? ORANGE : 0xFF26262B);
+                    Button b = button(actions, status.equals("reviewed") ? "Examiné" : "Clôturer", status.equals("reviewed") ? ORANGE : t(0xFF26262B));
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1);
                     lp.setMargins(dp(3), 0, dp(3), 0);
                     b.setLayoutParams(lp);
@@ -1015,13 +1032,13 @@ public class MainActivity extends Activity {
 
     private void tabs(LinearLayout p, boolean groups) {
         LinearLayout bar = new LinearLayout(this);
-        bar.setBackground(round(0xFF121214));
+        bar.setBackground(round(t(0xFF121214)));
         bar.setPadding(dp(4), dp(4), dp(4), dp(4));
         p.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        String[] names = {"Conversations", "Groupes", "🚀 Boost"};
+        String[] names = {"Conversations", "Groupes", "Boost"};
         for (int i = 0; i < names.length; i++) {
             int index = i, selected = groups ? 1 : 0;
-            TextView t = label(bar, names[i], 14, i == selected ? 0xFF06120D : 0xFF9A9AA2);
+            TextView t = label(bar, names[i], 14, i == selected ? 0xFF06120D : t(0xFF9A9AA2));
             bold(t);
             if (i == selected) t.setBackground(round(ORANGE));
             t.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1));
@@ -1104,14 +1121,14 @@ public class MainActivity extends Activity {
     private void showQuickActions() {
         Dialog dialog = new Dialog(this);
         LinearLayout sheet = column();
-        sheet.setBackground(round(0xFF1B1B1B));
+        sheet.setBackground(round(t(0xFF1B1B1B)));
         sheet.setPadding(dp(22), dp(18), dp(22), dp(24));
         LinearLayout titleRow = row(sheet);
         TextView title = label(titleRow, "Démarrer une conversation", 21, WHITE);
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         title.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1));
-        TextView close = label(titleRow, "×", 30, 0xFFB8B8B8);
+        TextView close = label(titleRow, "×", 30, t(0xFFB8B8B8));
         close.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(48)));
         close.setOnClickListener(v -> dialog.dismiss());
         quickAction(sheet, "message", "Nouveau message", "Ajouter un contact avec son ID Sychat", () -> { dialog.dismiss(); addFriend(); });
@@ -1140,16 +1157,16 @@ public class MainActivity extends Activity {
         item.setPadding(0, dp(13), 0, dp(13));
         parent.addView(item, new LinearLayout.LayoutParams(-1, -2));
         IconView icon = new IconView(this, glyph, WHITE);
-        icon.setBackground(round(0xFF292929));
+        icon.setBackground(round(t(0xFF292929)));
         item.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout info = column();
         info.setPadding(dp(16), 0, 0, 0);
         label(info, title, 16, WHITE).setGravity(Gravity.START);
-        label(info, subtitle, 12, 0xFF999999).setGravity(Gravity.START);
+        label(info, subtitle, 12, t(0xFF999999)).setGravity(Gravity.START);
         item.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         item.setOnClickListener(v -> action.run());
         View divider = new View(this);
-        divider.setBackgroundColor(0xFF353535);
+        divider.setBackgroundColor(t(0xFF353535));
         parent.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
     }
 
@@ -1195,6 +1212,15 @@ public class MainActivity extends Activity {
         option(p, "SyChat Boost", this::showBoost);
         section(p, "personnalisation");
         option(p, "Thème et couleurs", this::showThemeSettings);
+        option(p, LIGHT ? "Passer au thème sombre" : "Passer au thème clair", () -> { ui_.edit().putBoolean("light", !LIGHT).apply(); recreate(); });
+        option(p, "Mon statut", () -> {
+            EditText s = new EditText(this);
+            s.setHint("Ex : je code");
+            s.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(80)});
+            new Popup(this).setTitle("Statut").setView(s).setNegativeButton("Annuler", null)
+                .setPositiveButton("Enregistrer", (d, w) -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
+                    new JSONObject().put("status_text", s.getText().toString().trim())), x -> toast("Statut enregistré"))).show();
+        });
         option(p, "Notifications", () -> {
             ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
             toast(ui_.getBoolean("notif", true) ? "Notifications activées" : "Notifications désactivées");
@@ -1236,9 +1262,9 @@ public class MainActivity extends Activity {
         label(h, "Thème et couleurs", 23, WHITE).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         label(p, "Choisis une apparence sobre et lisible.", 14, 0xFF8994A3).setGravity(Gravity.START);
         section(p, "couleur d’accentuation");
-        int[] colors = {0xFF00D68F, 0xFF9B8CFF, 0xFF5AA9FF, 0xFFFF7043, 0xFFFF6B9D, 0xFFE6EAF0};
+        int[] colors = {0xFF00D68F, 0xFF9B8CFF, 0xFF5AA9FF, 0xFFFF7043, 0xFFFF6B9D, t(0xFFE6EAF0)};
         String[] names = {"Émeraude", "Lavande", "Bleu", "Corail", "Rose", "Argent"};
-        for (int i=0;i<colors.length;i++) { final int c=colors[i]; final String n=names[i]; Button b=button(p, n, 0xFF202833); b.setTextColor(c); b.setCompoundDrawablePadding(dp(12)); b.setOnClickListener(v->{ORANGE=c;ui_.edit().putInt("accent",c).apply();getWindow().setStatusBarColor(BG);toast("Accentuation mise à jour");showThemeSettings();}); }
+        for (int i=0;i<colors.length;i++) { final int c=colors[i]; final String n=names[i]; Button b=button(p, n, t(0xFF202833)); b.setTextColor(c); b.setCompoundDrawablePadding(dp(12)); b.setOnClickListener(v->{ORANGE=c;ui_.edit().putInt("accent",c).apply();getWindow().setStatusBarColor(BG);toast("Accentuation mise à jour");showThemeSettings();}); }
         section(p, "style de l’application");
         option(p, "Mode sombre graphite", () -> { ui_.edit().putString("theme", "dark").apply(); toast("Thème graphite activé"); });
         option(p, "Mode noir profond", () -> { ui_.edit().putString("theme", "black").apply(); toast("Thème noir activé"); });
@@ -1387,6 +1413,8 @@ public class MainActivity extends Activity {
             this.kind = kind;
             paint.setColor(color);
             paint.setStyle(Paint.Style.STROKE);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+            paint.setShadowLayer(3f, 0, 0, color);
             paint.setStrokeWidth(2);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
@@ -1950,7 +1978,7 @@ public class MainActivity extends Activity {
         LinearLayout p = column();
         p.setPadding(dp(20), dp(20), dp(20), dp(20));
         String theme = ui_ == null ? "black" : ui_.getString("theme", "black");
-        int pageColor = "dark".equals(theme) ? 0xFF10151D : BG;
+        int pageColor = "dark".equals(theme) ? t(0xFF10151D) : BG;
         p.setBackgroundColor(pageColor);
         getWindow().setStatusBarColor(pageColor);
         getWindow().setNavigationBarColor(pageColor);
