@@ -11,11 +11,11 @@ main{flex:1;display:flex;flex-direction:column;padding:12px;min-width:0}
 #list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px}
 .m{align-self:flex-start;background:#141414;border-radius:18px;padding:10px 16px;max-width:70%;white-space:pre-wrap;overflow-wrap:anywhere}
 .me{align-self:flex-end;background:#e6e9f0;color:#000}
-img,video{display:block;max-width:100%;max-height:320px;border-radius:10px}.m button{padding:2px 8px;margin:4px 4px 0 0;font-size:13px}small{opacity:.6;margin-left:10px}
+img,video{display:block;max-width:100%;max-height:320px;border-radius:10px}.m button{padding:2px 8px;margin:4px 4px 0 0;font-size:13px}#prof img{display:inline-block;max-height:90px;margin-right:8px}#prof button,#leave{align-self:flex-start;margin:4px 4px 4px 0}small{opacity:.6;margin-left:10px}
 #bar{display:flex;gap:8px;margin-top:8px}#text{flex:1}
 </style>
 <form id="login"><h2>SyChat</h2><input id="mail" type="email" placeholder="E-mail" required><input id="pw" type="password" placeholder="Mot de passe" required><input id="pseudo" placeholder="Pseudo (pour s’inscrire)"><button class="go">Connexion</button><button type="button" id="signup">Créer un compte</button></form>
-<div id="app" hidden><nav id="nav"></nav><main><h3 id="title">Choisis une conversation</h3><button id="leave" hidden>Quitter le groupe</button><div id="list"></div><form id="bar" hidden><button type="button" id="plus">+</button><input type="file" id="file" accept="image/*,video/*" hidden><input id="text" placeholder="Message" autocomplete="off"><button class="go">➤</button></form></main></div>
+<div id="app" hidden><nav id="nav"></nav><main><h3 id="title">Choisis une conversation</h3><button id="leave" hidden>Quitter le groupe</button><div id="prof" hidden></div><div id="list"></div><small id="mode"></small><form id="bar" hidden><button type="button" id="plus">+</button><input type="file" id="file" accept="image/*,video/*" hidden><input id="text" placeholder="Message" autocomplete="off"><button class="go">➤</button></form></main></div>
 <script>
 const BASE='https://ffcmhpeyuvlkoiubkeje.supabase.co',KEY='sb_publishable_GBAlDGIQDgxbElI58664lg_UlI1EerC',MARK='\u2063';
 const $=id=>document.getElementById(id);
@@ -32,10 +32,11 @@ function plain(c){
   let t='';try{t=JSON.parse(c.slice(1,end)).m}catch{}
   return t==='img'||t==='vid'?'':c.slice(end+1);
 }
-function item(label,c){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{chat=c;shown='';last=null;$('leave').hidden=!c.group;$('title').textContent=label;$('list').replaceChildren();$('bar').hidden=false;load()};$('nav').append(b)}
+function item(label,c){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{chat=c;shown='';last=null;reply=editing=null;$('mode').textContent='';$('prof').hidden=true;$('title').onclick=()=>c.friend&&profile(c.friend);$('leave').hidden=!c.group;$('title').textContent=label;$('list').replaceChildren();$('bar').hidden=false;load()};$('nav').append(b)}
 async function start(){
   $('login').hidden=true;$('app').hidden=false;$('nav').replaceChildren();
   const me=s.user.id;
+  const mp=document.createElement('button');mp.textContent='👤 Mon profil';mp.onclick=()=>{$('prof').hidden=true;profile(me)};$('nav').append(mp);
   action('➕ Créer un groupe',n=>rpc('create_group',{p_name:n,p_public:false}),'Nom du groupe');
   action('🔑 Rejoindre un groupe',n=>rpc('join_group',{p_code:n}),'Code du groupe');
   action('✏️ Changer de pseudo',n=>http('PATCH','/rest/v1/profiles?id=eq.'+me,{pseudo:n}),'Nouveau pseudo');
@@ -65,7 +66,14 @@ async function load(){
     const row=document.createElement('div');
     const react=e=>{const b=document.createElement('button');b.textContent=e+(count[e]?' '+count[e]:'');b.onclick=()=>rpc('sychat_react',{p_conv:conv,p_msg:key,p_emoji:e}).then(load);row.append(b)};
     Object.keys(count).forEach(react);d.append(row);
-    d.ondblclick=()=>{if(!row.dataset.open){row.dataset.open=1;['👍','❤️','😂','😮','😢'].filter(e=>!count[e]).forEach(react)}};
+    const act=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;row.append(b)};
+    const mode=t=>{$('mode').textContent=t+' (Échap pour annuler)';$('text').focus()};
+    const extra=()=>{if(deleted)return;const mine=o.sender_id===me,body=plain(text);
+      act('↪ Répondre',()=>{editing=null;reply={a:mine?'moi':o.pseudo||$('title').textContent,q:(body||'Média').slice(0,60)};mode('Réponse à '+reply.a)});
+      if(mine&&body)act('✏️',()=>{reply=null;editing={conv,key,head:text.slice(0,text.length-body.length)};$('text').value=body;mode('Modification')});
+      if(mine)act('🗑️',()=>confirm('Supprimer ce message ?')&&rpc('sychat_edit',{p_conv:conv,p_msg:key,p_content:'',p_deleted:true}).then(load))};
+    if(meta.q){const q=document.createElement('small');q.style.display='block';q.textContent='↪ '+meta.a+' : '+meta.q;d.prepend(q)}
+    d.ondblclick=()=>{if(!row.dataset.open){row.dataset.open=1;['👍','❤️','😂','😮','😢'].filter(e=>!count[e]).forEach(react);extra()}};
     return d}));
   $('list').scrollTop=1e9;
 }
@@ -88,9 +96,29 @@ $('file').onchange=async()=>{const f=$('file').files[0],c=chat;$('file').value='
     const content=MARK+JSON.stringify({m:video?'vid':'img',p:path})+MARK;
     c.group?await rpc('send_group',{p_id:c.group,p_content:content}):await http('POST','/rest/v1/messages',{recipient_id:c.friend,content});await load()
   }catch{alert('Envoi impossible')}};
+let reply=null,editing=null;
+function cancel(){reply=editing=null;$('mode').textContent=''}
+onkeydown=e=>{if(e.key==='Escape'){if(editing)$('text').value='';cancel()}};
+function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=()=>Promise.resolve(fn()).catch(()=>alert('Action impossible'));$('prof').append(b)}
+async function profile(id){
+  const box=$('prof'),me=s.user.id;box.hidden=!box.hidden&&box.dataset.id===id;box.dataset.id=id;if(box.hidden)return;
+  const [p]=await http('GET','/rest/v1/profiles?select=pseudo,code,avatar,banner,bio&id=eq.'+id);box.replaceChildren();
+  for(const k of ['avatar','banner'])if(p[k]){const i=document.createElement('img');i.src='data:image/jpeg;base64,'+p[k];box.append(i)}
+  const t=document.createElement('p');t.style.whiteSpace='pre-wrap';t.textContent=p.pseudo+' · ID '+p.code+'\n'+(p.bio||'');box.append(t);
+  if(id!==me)return button('Bloquer',async()=>{if(!confirm('Bloquer cette personne ?'))return;await http('POST','/rest/v1/refused',{blocked_id:id});alert('Bloqué')});
+  const patch=async v=>{await http('PATCH','/rest/v1/profiles?id=eq.'+me,v);box.hidden=true;await profile(me)};
+  for(const [k,label,w,h] of [['avatar','Changer la photo',256,256],['banner','Changer la bannière',800,300]])button(label,()=>{
+    const f=document.createElement('input');f.type='file';f.accept='image/*';
+    f.onchange=async()=>{const im=await createImageBitmap(f.files[0]),cv=document.createElement('canvas');cv.width=w;cv.height=h;const z=Math.max(w/im.width,h/im.height);
+      cv.getContext('2d').drawImage(im,(w-im.width*z)/2,(h-im.height*z)/2,im.width*z,im.height*z);await patch({[k]:cv.toDataURL('image/jpeg',.7).split(',')[1]})};f.click()});
+  const bio=document.createElement('input');bio.value=p.bio||'';bio.placeholder='Bio';box.append(bio);button('Enregistrer la bio',()=>patch({bio:bio.value.trim()}));
+  for(const u of await rpc('blocked_list')||[])button('Débloquer '+(u.pseudo||''),async()=>{await http('DELETE','/rest/v1/refused?blocked_id=eq.'+u.id);box.hidden=true;await profile(me)});
+}
 $('signup').onclick=async()=>{const n=$('pseudo').value.trim();if(!n||!$('login').reportValidity())return alert('Remplis e-mail, mot de passe et pseudo');
   try{s=null;await http('POST','/auth/v1/signup',{email:$('mail').value.trim(),password:$('pw').value,data:{pseudo:n}});alert('Confirme ton compte avec l’e-mail reçu, puis connecte-toi')}catch{alert('Inscription impossible')}};
-$('bar').onsubmit=async e=>{e.preventDefault();const t=$('text').value.trim(),c=chat;if(!t)return;$('text').value='';
+$('bar').onsubmit=async e=>{e.preventDefault();let t=$('text').value.trim();const c=chat;if(!t)return;$('text').value='';
+  if(editing){const x=editing;cancel();try{await rpc('sychat_edit',{p_conv:x.conv,p_msg:x.key,p_content:x.head+t,p_deleted:false});await load()}catch{alert('Modification impossible')}return}
+  if(reply){t=MARK+JSON.stringify(reply)+MARK+t;cancel()}
   try{c.group?await rpc('send_group',{p_id:c.group,p_content:t}):await http('POST','/rest/v1/messages',{recipient_id:c.friend,content:t});await load()}catch{$('text').value=t;alert('Message non envoyé')}};
 setInterval(()=>load().catch(()=>{}),3000);
 if(s)start().catch(()=>{localStorage.clear();location.reload()});
