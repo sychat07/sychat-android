@@ -26,7 +26,7 @@ public class Notifier extends JobService {
     private void check() throws Exception {
         SharedPreferences prefs = getSharedPreferences("session", MODE_PRIVATE);
         String me = prefs.getString("me", null);
-        if (me == null || MainActivity.visible) return;
+        if (me == null || MainActivity.visible || !getSharedPreferences("ui", MODE_PRIVATE).getBoolean("notif", true)) return;
         JSONObject s = new JSONObject(http("/auth/v1/token?grant_type=refresh_token",
                 new JSONObject().put("refresh_token", prefs.getString("refresh", "")), null));
         if (!me.equals(prefs.getString("me", null))) return;

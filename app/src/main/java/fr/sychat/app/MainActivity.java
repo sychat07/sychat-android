@@ -14,6 +14,10 @@ import android.hardware.biometrics.BiometricPrompt;
 import android.content.SharedPreferences;
 import android.graphics.drawable.GradientDrawable;
 import android.os.*;
+import android.media.ThumbnailUtils;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.*;
+import android.content.pm.PackageManager;
 import android.text.InputType;
 import android.view.*;
 import android.widget.*;
@@ -28,11 +32,15 @@ import java.util.function.Consumer;
 public class MainActivity extends Activity {
     static final String BASE = "https://ffcmhpeyuvlkoiubkeje.supabase.co";
     static final String KEY = "sb_publishable_GBAlDGIQDgxbElI58664lg_UlI1EerC";
-    private static final int ORANGE = 0xFF8B5CF6, DARK = 0xFF17171F, WHITE = 0xFFF2EEEA;
+    private static int ORANGE = 0xFF00E676;
+    private static final int DARK = 0xFF141414, WHITE = 0xFFEDEDED;
+    private SharedPreferences ui_;
+    private boolean picking, pickingBanner;
+    private String friendPhoto;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private static final int BG = 0xFF07070B;
+    private static final int BG = 0xFF000000;
     static boolean visible;
     private Runnable swipeLeft, swipeRight;
     private GestureDetector gestures;
@@ -48,6 +56,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("session", MODE_PRIVATE);
+        ui_ = getSharedPreferences("ui", MODE_PRIVATE);
+        ORANGE = ui_.getInt("accent", 0xFF00E676);
         me = prefs.getString("me", null);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
@@ -149,13 +159,13 @@ public class MainActivity extends Activity {
         TextView[] tabs = new TextView[3];
         String[] names = {"➕\nAjouter", "💬\nDiscussions", "👤\nProfil"};
         for (int i = 0; i < 3; i++) {
-            tabs[i] = label(nav, names[i], 13, i == 1 ? 0xFFB79CFF : 0xFF8A8A99);
+            tabs[i] = label(nav, names[i], 13, i == 1 ? ORANGE : 0xFF8A8A99);
             tabs[i].setPadding(0, dp(8), 0, dp(8));
             tabs[i].setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         }
         tabs[0].setOnClickListener(v -> addFriend());
         swipeRight = this::addFriend;
-        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code&order=pseudo", null)), all -> {
+        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code,avatar&order=pseudo", null)), all -> {
             if (id != screen) return;
             for (int i = 0; i < all.length(); i++) {
                 JSONObject o = all.optJSONObject(i);
@@ -169,13 +179,16 @@ public class MainActivity extends Activity {
                 LinearLayout item = row(list);
                 item.setBackground(round(DARK));
                 item.setPadding(dp(14), dp(14), dp(14), dp(14));
-                item.addView(avatar(name));
+                TextView face = avatar(name);
+                photo(face, o.optString("avatar"));
+                item.addView(face);
+                String pic = o.optString("avatar");
                 LinearLayout texts = column();
                 texts.setPadding(dp(14), 0, 0, 0);
                 label(texts, name, 17, WHITE).setGravity(Gravity.START);
                 label(texts, "Ouvrir la discussion", 14, 0xFF7F8C99).setGravity(Gravity.START);
                 item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-                item.setOnClickListener(v -> { slide = 1; showChat(friend, name); });
+                item.setOnClickListener(v -> { slide = 1; friendPhoto = pic; showChat(friend, name); });
             }
             if (list.getChildCount() == 0) label(list, "\nAucun contact.\nAjoute un ami avec son ID.", 15, 0xFF999999);
         });
@@ -293,7 +306,7 @@ public class MainActivity extends Activity {
             b.setOnClickListener(v -> run(() -> accept
                     ? api("POST", "/rest/v1/contacts", new JSONObject().put("contact_id", friend))
                     : api("POST", "/rest/v1/refused", new JSONObject().put("blocked_id", friend)),
-                x -> { if (accept) showChat(friend, name); else showContacts(); }));
+                x -> { if (accept) { friendPhoto = null; showChat(friend, name); } else showContacts(); }));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(10);
@@ -301,36 +314,152 @@ public class MainActivity extends Activity {
     }
 
     private void showProfile(String name, String code) {
-        LinearLayout p = page();
+        LinearLayout p = column();
+        LinearLayout outer = page();
         swipeRight = this::showContacts;
+        int id = screen;
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(p);
+        outer.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+        button(p, "< retour", DARK).setOnClickListener(v -> showContacts());
+        ImageView banner = new ImageView(this);
+        banner.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        banner.setBackground(round(DARK));
+        banner.setClipToOutline(true);
+        p.addView(banner, new LinearLayout.LayoutParams(-1, dp(120)));
         TextView big = avatar(name);
-        big.setTextSize(40);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(96), dp(96));
         size.gravity = Gravity.CENTER_HORIZONTAL;
-        button(p, "←  Retour", DARK).setOnClickListener(v -> showContacts());
+        size.topMargin = -dp(48);
         p.addView(big, size);
-        label(p, "\nTon ID : " + code, 20, WHITE);
-        button(p, "Copier mon ID", DARK).setOnClickListener(v -> {
+        label(p, name, 22, WHITE);
+        label(p, "ID " + code, 14, ORANGE);
+        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=avatar,banner&id=eq." + me, null)), a -> {
+            JSONObject o = a.optJSONObject(0);
+            if (id != screen || o == null) return;
+            photo(big, o.optString("avatar"));
+            Bitmap b = bitmap(o.optString("banner"));
+            if (b != null) banner.setImageBitmap(b);
+        });
+        section(p, "profil");
+        option(p, "Changer la photo", () -> pick(false));
+        option(p, "Changer la bannière", () -> pick(true));
+        option(p, "Changer le pseudo", () -> {
+            EditText input = new EditText(this);
+            input.setText(name);
+            new AlertDialog.Builder(this).setTitle("Pseudo").setView(input).setNegativeButton("Annuler", null)
+                .setPositiveButton("OK", (d, w) -> {
+                    String n = input.getText().toString().trim();
+                    if (n.length() < 3 || n.length() > 20) { toast("Pseudo : 3 à 20 caractères"); return; }
+                    run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> showProfile(n, code));
+                }).show();
+        });
+        option(p, "Copier mon ID", () -> {
             getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
             toast("ID copié");
         });
-        EditText pseudo = field(p, "Pseudo", InputType.TYPE_CLASS_TEXT);
-        pseudo.setText(name);
-        button(p, "Changer le pseudo", ORANGE).setOnClickListener(v -> {
-            String n = pseudo.getText().toString().trim();
-            if (n.length() < 3 || n.length() > 20) { toast("Pseudo : 3 à 20 caractères"); return; }
-            run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> toast("Pseudo changé"));
+        section(p, "apparence");
+        option(p, "Couleur", () -> {
+            int[] colors = {0xFF00E676, 0xFFB388FF, 0xFF4FC3F7, 0xFFFF7043, 0xFFFF4081};
+            new AlertDialog.Builder(this).setTitle("Couleur").setItems(new String[] {"Vert", "Violet", "Bleu", "Orange", "Rose"}, (d, w) -> {
+                ui_.edit().putInt("accent", colors[w]).apply();
+                ORANGE = colors[w];
+                showProfile(name, code);
+            }).show();
         });
-        EditText pin = field(p, "Code PIN (4 à 8 chiffres)", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        button(p, "Activer le verrou", ORANGE).setOnClickListener(v -> {
-            String n = pin.getText().toString();
-            if (n.length() < 4 || n.length() > 8) { toast("4 à 8 chiffres"); return; }
-            prefs.edit().putString("pin", hash(n)).apply();
-            pin.setText("");
-            toast("Verrou activé");
+        option(p, "Icône de l’application", () -> new AlertDialog.Builder(this).setTitle("Icône")
+            .setItems(new String[] {"Sombre", "Verte", "Claire"}, (d, w) -> {
+                String[] icons = {"IconDark", "IconGreen", "IconLight"};
+                for (int pass = 0; pass < 2; pass++)
+                    for (int i = 0; i < 3; i++)
+                        if ((i == w) == (pass == 0)) getPackageManager().setComponentEnabledSetting(
+                                new ComponentName(this, getPackageName() + "." + icons[i]),
+                                i == w ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                PackageManager.DONT_KILL_APP);
+                toast("L’icône change dans quelques secondes");
+            }).show());
+        section(p, "confidentialité");
+        option(p, prefs.contains("pin") ? "Désactiver le verrou" : "Activer le verrou (PIN)", () -> {
+            if (prefs.contains("pin")) { prefs.edit().remove("pin").apply(); showProfile(name, code); return; }
+            EditText input = new EditText(this);
+            input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            new AlertDialog.Builder(this).setTitle("PIN (4 à 8 chiffres)").setView(input).setNegativeButton("Annuler", null)
+                .setPositiveButton("OK", (d, w) -> {
+                    String n = input.getText().toString();
+                    if (n.length() < 4 || n.length() > 8) { toast("4 à 8 chiffres"); return; }
+                    prefs.edit().putString("pin", hash(n)).apply();
+                    showProfile(name, code);
+                }).show();
         });
-        button(p, "Désactiver le verrou", DARK).setOnClickListener(v -> { prefs.edit().remove("pin").apply(); toast("Verrou désactivé"); });
-        button(p, "Se déconnecter", DARK).setOnClickListener(v -> logout());
+        option(p, "Débloquer tout le monde", () -> confirm("Débloquer toutes les personnes ?", () ->
+            run(() -> api("DELETE", "/rest/v1/refused?owner_id=eq." + me, null), x -> toast("Débloqué"))));
+        section(p, "application");
+        option(p, ui_.getBoolean("notif", true) ? "Notifications : oui" : "Notifications : non", () -> {
+            ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
+            showProfile(name, code);
+        });
+        option(p, "Chercher une mise à jour", () -> { toast("Recherche..."); checkUpdate(); });
+        option(p, "Se déconnecter", () -> confirm("Se déconnecter ?", this::logout));
+    }
+
+    private void section(LinearLayout p, String title) {
+        TextView t = label(p, "\n// " + title, 13, 0xFF777777);
+        t.setGravity(Gravity.START);
+    }
+
+    private void option(LinearLayout p, String text, Runnable action) {
+        Button b = button(p, text + "  >", DARK);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setOnClickListener(v -> action.run());
+    }
+
+    private void pick(boolean banner) {
+        picking = true;
+        pickingBanner = banner;
+        startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 2);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        picking = false;
+        if (request != 2 || result != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        String column = pickingBanner ? "banner" : "avatar";
+        int width = pickingBanner ? 600 : 192, height = pickingBanner ? 200 : 192;
+        toast("Envoi de l’image...");
+        run(() -> {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
+            o.inSampleSize = Math.max(1, Math.min(o.outWidth / width, o.outHeight / height));
+            o.inJustDecodeBounds = false;
+            Bitmap source;
+            try (InputStream in = getContentResolver().openInputStream(uri)) { source = BitmapFactory.decodeStream(in, null, o); }
+            if (source == null) throw new Exception("Image illisible");
+            Bitmap small = ThumbnailUtils.extractThumbnail(source, width, height);
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            small.compress(Bitmap.CompressFormat.JPEG, 70, bytes);
+            String text = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP);
+            return api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put(column, text));
+        }, x -> { toast("Image enregistrée"); showContacts(); });
+    }
+
+    private Bitmap bitmap(String text) {
+        if (text == null || text.isEmpty() || text.equals("null")) return null;
+        byte[] bytes = android.util.Base64.decode(text, android.util.Base64.DEFAULT);
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+    }
+
+    private void photo(TextView view, String text) {
+        Bitmap source = bitmap(text);
+        if (source == null) return;
+        Bitmap circle = Bitmap.createBitmap(source.getWidth(), source.getHeight(), Bitmap.Config.ARGB_8888);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setShader(new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        new Canvas(circle).drawCircle(source.getWidth() / 2f, source.getHeight() / 2f, source.getWidth() / 2f, paint);
+        view.setText("");
+        view.setBackground(new BitmapDrawable(getResources(), circle));
     }
 
     private void showLock() {
@@ -407,7 +536,9 @@ public class MainActivity extends Activity {
         back.setTextColor(WHITE);
         back.setOnClickListener(v -> showContacts());
         head.addView(back);
-        head.addView(avatar(friendName));
+        TextView face = avatar(friendName);
+        photo(face, friendPhoto);
+        head.addView(face);
         TextView who = new TextView(this);
         who.setText("   " + friendName);
         who.setTextSize(20);
@@ -466,6 +597,7 @@ public class MainActivity extends Activity {
         t.setTextSize(16);
         t.setTextColor(WHITE);
         t.setBackground(round(own ? ORANGE : DARK));
+        if (own) t.setTextColor(0xFF000000);
         t.setPadding(dp(14), dp(9), dp(14), dp(9));
         t.setMaxWidth(dp(270));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -478,7 +610,7 @@ public class MainActivity extends Activity {
     protected void onStart() { super.onStart(); if (locked && me != null) showLock(); }
 
     @Override
-    protected void onStop() { super.onStop(); locked = me != null && prefs.contains("pin"); }
+    protected void onStop() { super.onStop(); if (!picking) locked = me != null && prefs.contains("pin"); }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
@@ -594,11 +726,8 @@ public class MainActivity extends Activity {
 
     private GradientDrawable round(int color) {
         GradientDrawable d = new GradientDrawable();
-        if (color == ORANGE) {
-            d.setOrientation(GradientDrawable.Orientation.TL_BR);
-            d.setColors(new int[] {0xFF8B5CF6, 0xFF3B82F6});
-        } else d.setColor(color);
-        d.setCornerRadius(dp(22));
+        d.setColor(color);
+        d.setCornerRadius(dp(12));
         return d;
     }
 
@@ -631,7 +760,7 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextColor(WHITE);
+        b.setTextColor(color == ORANGE ? 0xFF000000 : WHITE);
         b.setBackground(round(color));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
         lp.topMargin = dp(10);

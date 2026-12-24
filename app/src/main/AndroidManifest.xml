@@ -4,13 +4,18 @@
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-  <application android:label="Sychat" android:icon="@mipmap/icon" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+  <application android:label="Sychat" android:icon="@mipmap/icon" android:allowBackup="false" android:theme="@style/App">
     <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
-      <intent-filter>
-        <action android:name="android.intent.action.MAIN"/>
-        <category android:name="android.intent.category.LAUNCHER"/>
-      </intent-filter>
     </activity>
     <service android:name=".Notifier" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+    <activity-alias android:name=".IconDark" android:targetActivity=".MainActivity" android:icon="@mipmap/icon" android:enabled="true" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".IconGreen" android:targetActivity=".MainActivity" android:icon="@mipmap/icon_green" android:enabled="false" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".IconLight" android:targetActivity=".MainActivity" android:icon="@mipmap/icon_light" android:enabled="false" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity-alias>
   </application>
 </manifest>
