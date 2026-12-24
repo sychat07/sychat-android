@@ -17,9 +17,9 @@ jobs:
       - run: if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > sychat.keystore; fi
         env:
           KEY: ${{ secrets.SIGNING_KEY }}
-      - run: gradle assembleDebug
+      - run: gradle assembleRelease
       - run: |
-          cp app/build/outputs/apk/debug/app-debug.apk sychat.apk
-          gh release create "v0.6-${{ github.run_number }}" sychat.apk --title "Sychat test ${{ github.run_number }}" --latest
+          cp app/build/outputs/apk/release/app-release.apk sychat.apk
+          gh release create "b$((100 + ${{ github.run_number }}))" sychat.apk --title "Sychat test ${{ github.run_number }}" --latest
         env:
           GH_TOKEN: ${{ github.token }}

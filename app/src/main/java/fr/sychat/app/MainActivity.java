@@ -2,6 +2,11 @@ package fr.sychat.app;
 
 import android.app.*;
 import android.content.ClipData;
+import android.net.Uri;
+import android.content.IntentFilter;
+import android.content.Intent;
+import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.ClipboardManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.content.SharedPreferences;
@@ -21,10 +26,11 @@ import java.util.function.Consumer;
 public class MainActivity extends Activity {
     private static final String BASE = "https://ffcmhpeyuvlkoiubkeje.supabase.co";
     private static final String KEY = "sb_publishable_GBAlDGIQDgxbElI58664lg_UlI1EerC";
-    private static final int ORANGE = 0xFFFF5A36, DARK = 0xFF151515, WHITE = 0xFFF2EEEA;
+    private static final int ORANGE = 0xFF5EA1F0, DARK = 0xFF1C2733, WHITE = 0xFFF2EEEA;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
+    private static final int BG = 0xFF0E1621;
     private String token, me, peer, peerName, shown;
     private int screen;
     private Runnable poll;
@@ -37,6 +43,9 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("session", MODE_PRIVATE);
         me = prefs.getString("me", null);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        checkUpdate();
         locked = prefs.contains("pin");
         if (me == null) showLogin(); else showContacts();
     }
@@ -84,7 +93,7 @@ public class MainActivity extends Activity {
                     if (id == screen) showLogin();
                 });
         });
-        button(p, "J’ai déjà un compte", 0xFF000000).setOnClickListener(v -> showLogin());
+        button(p, "J’ai déjà un compte", BG).setOnClickListener(v -> showLogin());
     }
 
     private void showContacts() {
@@ -94,22 +103,16 @@ public class MainActivity extends Activity {
         int id = screen;
         LinearLayout head = row(p);
         TextView title = new TextView(this);
-        title.setText("Sychat.");
-        title.setTextSize(32);
-        title.setTextColor(ORANGE);
+        title.setText("Sychat");
+        title.setTextSize(24);
+        title.setTextColor(WHITE);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView add = avatar("+");
+        head.addView(add);
         TextView settings = avatar("⚙");
+        ((LinearLayout.LayoutParams) settings.getLayoutParams()).leftMargin = dp(10);
         head.addView(settings);
-        EditText code = field(p, "Ajouter un ami avec son ID", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        button(p, "+ Ajouter", ORANGE).setOnClickListener(v -> run(() -> {
-            JSONArray found = new JSONArray(api("POST", "/rest/v1/rpc/find_by_code",
-                    new JSONObject().put("p_code", code.getText().toString().trim())));
-            if (found.length() == 0) throw new Exception("Aucun compte avec cet ID");
-            String friend = found.getJSONObject(0).getString("id");
-            if (friend.equals(me)) throw new Exception("C’est ton propre ID");
-            api("POST", "/rest/v1/contacts", new JSONObject().put("contact_id", friend));
-            return null;
-        }, x -> showContacts()));
+        add.setOnClickListener(v -> addFriend());
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -133,19 +136,115 @@ public class MainActivity extends Activity {
                     settings.setOnClickListener(v -> showProfile(name, o.optString("code")));
                     continue;
                 }
+                String friend = o.optString("id");
                 LinearLayout item = row(list);
-                item.setBackground(round(DARK));
-                item.setPadding(dp(14), dp(12), dp(14), dp(12));
+                item.setPadding(0, dp(8), 0, dp(8));
                 item.addView(avatar(name));
-                TextView t = new TextView(this);
-                t.setText("   " + name);
-                t.setTextSize(18);
-                t.setTextColor(WHITE);
-                item.addView(t);
-                item.setOnClickListener(v -> showChat(o.optString("id"), name));
+                LinearLayout texts = column();
+                texts.setPadding(dp(14), 0, 0, 0);
+                label(texts, name, 17, WHITE).setGravity(Gravity.START);
+                label(texts, "Ouvrir la discussion", 14, 0xFF7F8C99).setGravity(Gravity.START);
+                item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+                item.setOnClickListener(v -> showChat(friend, name));
             }
             if (list.getChildCount() == 0) label(list, "\nAucun contact.\nAjoute un ami avec son ID.", 15, 0xFF999999);
         });
+    }
+
+    private void addFriend() {
+        EditText code = new EditText(this);
+        code.setHint("ID Sychat de ton ami");
+        new AlertDialog.Builder(this).setTitle("Nouvelle discussion").setView(code)
+            .setNegativeButton("Annuler", null)
+            .setPositiveButton("Ajouter", (d, w) -> run(() -> {
+                JSONArray found = new JSONArray(api("POST", "/rest/v1/rpc/find_by_code",
+                        new JSONObject().put("p_code", code.getText().toString().trim())));
+                if (found.length() == 0) throw new Exception("Aucun compte avec cet ID");
+                String friend = found.getJSONObject(0).getString("id");
+                if (friend.equals(me)) throw new Exception("C’est ton propre ID");
+                api("POST", "/rest/v1/contacts", new JSONObject().put("contact_id", friend));
+                return null;
+            }, x -> showContacts())).show();
+    }
+
+    private void chatMenu(View anchor, String friend) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 0, "Supprimer la conversation");
+        menu.getMenu().add(0, 2, 0, "Bloquer");
+        menu.getMenu().add(0, 3, 0, "Signaler");
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) confirm("Effacer les messages sur ce téléphone ?", () -> {
+                prefs.edit().putString("cleared_" + friend, java.time.Instant.now().toString()).apply();
+                showContacts();
+            });
+            if (item.getItemId() == 2) confirm("Bloquer cette personne ?", () -> run(() -> {
+                try {
+                    api("POST", "/rest/v1/refused", new JSONObject().put("blocked_id", friend));
+                } catch (Exception e) {
+                    if (!String.valueOf(e.getMessage()).contains("23505")) throw e;
+                }
+                return api("DELETE", "/rest/v1/contacts?contact_id=eq." + friend, null);
+            }, x -> showContacts()));
+            if (item.getItemId() == 3) {
+                EditText why = new EditText(this);
+                why.setHint("Raison du signalement");
+                new AlertDialog.Builder(this).setTitle("Signaler").setView(why).setNegativeButton("Annuler", null)
+                    .setPositiveButton("Envoyer", (d, w) -> run(() -> api("POST", "/rest/v1/reports",
+                            new JSONObject().put("reported_id", friend).put("reason", why.getText().toString().trim())),
+                        x -> toast("Signalement envoyé"))).show();
+            }
+            return true;
+        });
+        menu.show();
+    }
+
+    private void confirm(String question, Runnable yes) {
+        new AlertDialog.Builder(this).setMessage(question).setNegativeButton("Annuler", null)
+            .setPositiveButton("Oui", (d, w) -> yes.run()).show();
+    }
+
+    private long version() throws Exception {
+        return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+    }
+
+    private void checkUpdate() {
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com/repos/sychat07/sychat-android/releases/latest").openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(10000);
+                try (Scanner in = new Scanner(c.getInputStream(), "UTF-8")) {
+                    String tag = new JSONObject(in.useDelimiter("\\A").next()).getString("tag_name");
+                    if (tag.startsWith("b") && Long.parseLong(tag.substring(1)) > version())
+                        ui.post(() -> { if (!isFinishing()) confirm("Une mise à jour est disponible. Installer ?", this::download); });
+                }
+            } catch (Exception ignored) {
+                // Pas de réseau : on réessaiera au prochain lancement.
+            }
+        }).start();
+    }
+
+    private void download() {
+        DownloadManager dm = getSystemService(DownloadManager.class);
+        DownloadManager.Request r = new DownloadManager.Request(Uri.parse("https://github.com/sychat07/sychat-android/releases/latest/download/sychat.apk"));
+        r.setTitle("Mise à jour Sychat").setMimeType("application/vnd.android.package-archive");
+        r.setDestinationInExternalFilesDir(this, null, "sychat-" + System.currentTimeMillis() + ".apk");
+        long wanted = dm.enqueue(r);
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1) != wanted) return;
+                unregisterReceiver(this);
+                Uri apk = dm.getUriForDownloadedFile(wanted);
+                if (apk == null) { toast("Téléchargement échoué"); return; }
+                startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(apk, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            }
+        };
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+        else registerReceiver(receiver, filter);
+        toast("Téléchargement...");
     }
 
     private void request(LinearLayout boxes, JSONObject o) {
@@ -276,7 +375,14 @@ public class MainActivity extends Activity {
         who.setText("   " + friendName);
         who.setTextSize(20);
         who.setTextColor(WHITE);
-        head.addView(who);
+        head.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView more = new TextView(this);
+        more.setText("⋮");
+        more.setTextSize(28);
+        more.setTextColor(WHITE);
+        more.setPadding(dp(16), 0, dp(8), 0);
+        more.setOnClickListener(v -> chatMenu(v, friend));
+        head.addView(more);
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -286,7 +392,8 @@ public class MainActivity extends Activity {
         p.removeView(input);
         bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         int id = screen;
-        poll = () -> run(() -> new JSONArray(api("GET", "/rest/v1/messages?select=sender_id,content&order=id.desc&limit=100"
+        poll = () -> run(() -> new JSONArray(api("GET", "/rest/v1/messages?select=sender_id,content,created_at&order=id.desc&limit=100"
+                + "&created_at=gt." + prefs.getString("cleared_" + friend, "1970-01-01T00:00:00Z")
                 + "&or=(and(sender_id.eq." + me + ",recipient_id.eq." + friend + "),and(sender_id.eq." + friend + ",recipient_id.eq." + me + "))", null)), m -> {
             if (id != screen) return;
             String now = m.toString();
@@ -314,10 +421,12 @@ public class MainActivity extends Activity {
     private void bubble(LinearLayout list, JSONObject m) {
         boolean own = m.optString("sender_id").equals(me);
         TextView t = new TextView(this);
-        t.setText(m.optString("content"));
+        String time = java.time.OffsetDateTime.parse(m.optString("created_at"))
+                .atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        t.setText(m.optString("content") + "   " + time);
         t.setTextSize(16);
-        t.setTextColor(own ? 0xFF000000 : WHITE);
-        t.setBackground(round(own ? ORANGE : DARK));
+        t.setTextColor(WHITE);
+        t.setBackground(round(own ? 0xFF2B5278 : DARK));
         t.setPadding(dp(14), dp(9), dp(14), dp(9));
         t.setMaxWidth(dp(270));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -428,7 +537,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacksAndMessages(null);
         LinearLayout p = column();
         p.setPadding(dp(20), dp(20), dp(20), dp(20));
-        p.setBackgroundColor(0xFF000000);
+        p.setBackgroundColor(BG);
         setContentView(p);
         return p;
     }
