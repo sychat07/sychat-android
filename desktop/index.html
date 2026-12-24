@@ -1,0 +1,97 @@
+<!doctype html><meta charset="utf-8"><title>SyChat</title>
+<style>
+body{margin:0;background:#000;color:#ededed;font:15px system-ui,sans-serif;height:100vh;display:flex}
+input,button{font:inherit;border:0;border-radius:14px;padding:12px 16px;background:#141414;color:#ededed}
+button{cursor:pointer}.go{background:#e6e9f0;color:#000}
+#login{margin:auto;display:flex;flex-direction:column;gap:10px;width:300px}
+#app{display:flex;flex:1;min-width:0}[hidden]{display:none!important}
+nav{width:240px;overflow:auto;border-right:1px solid #222;padding:8px}
+nav button{display:block;width:100%;text-align:left;margin-bottom:6px}
+main{flex:1;display:flex;flex-direction:column;padding:12px;min-width:0}
+#list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.m{align-self:flex-start;background:#141414;border-radius:18px;padding:10px 16px;max-width:70%;white-space:pre-wrap;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:#e6e9f0;color:#000}
+img,video{display:block;max-width:100%;max-height:320px;border-radius:10px}.m button{padding:2px 8px;margin:4px 4px 0 0;font-size:13px}small{opacity:.6;margin-left:10px}
+#bar{display:flex;gap:8px;margin-top:8px}#text{flex:1}
+</style>
+<form id="login"><h2>SyChat</h2><input id="mail" type="email" placeholder="E-mail" required><input id="pw" type="password" placeholder="Mot de passe" required><input id="pseudo" placeholder="Pseudo (pour s’inscrire)"><button class="go">Connexion</button><button type="button" id="signup">Créer un compte</button></form>
+<div id="app" hidden><nav id="nav"></nav><main><h3 id="title">Choisis une conversation</h3><button id="leave" hidden>Quitter le groupe</button><div id="list"></div><form id="bar" hidden><button type="button" id="plus">+</button><input type="file" id="file" accept="image/*,video/*" hidden><input id="text" placeholder="Message" autocomplete="off"><button class="go">➤</button></form></main></div>
+<script>
+const BASE='https://ffcmhpeyuvlkoiubkeje.supabase.co',KEY='sb_publishable_GBAlDGIQDgxbElI58664lg_UlI1EerC',MARK='\u2063';
+const $=id=>document.getElementById(id);
+let s=JSON.parse(localStorage.s||'null'),chat=null,shown='';
+async function http(method,path,body,retry=true){
+  const r=await fetch(BASE+path,{method,headers:{apikey:KEY,'Content-Type':'application/json',...(s&&{Authorization:'Bearer '+s.access_token})},body:body&&JSON.stringify(body)});
+  if(r.status===401&&s&&retry){const t=s.refresh_token;s=null;save(await http('POST','/auth/v1/token?grant_type=refresh_token',{refresh_token:t},false));return http(method,path,body,false)}
+  const x=await r.text();if(!r.ok)throw Error(x);return x?JSON.parse(x):null;
+}
+const save=v=>{s=v;localStorage.s=JSON.stringify(v)};
+const rpc=(n,b={})=>http('POST','/rest/v1/rpc/'+n,b);
+function plain(c){
+  const end=c.startsWith(MARK)?c.indexOf(MARK,1):-1;if(end<0)return c;
+  let t='';try{t=JSON.parse(c.slice(1,end)).m}catch{}
+  return t==='img'||t==='vid'?'':c.slice(end+1);
+}
+function item(label,c){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{chat=c;shown='';last=null;$('leave').hidden=!c.group;$('title').textContent=label;$('list').replaceChildren();$('bar').hidden=false;load()};$('nav').append(b)}
+async function start(){
+  $('login').hidden=true;$('app').hidden=false;$('nav').replaceChildren();
+  const me=s.user.id;
+  action('➕ Créer un groupe',n=>rpc('create_group',{p_name:n,p_public:false}),'Nom du groupe');
+  action('🔑 Rejoindre un groupe',n=>rpc('join_group',{p_code:n}),'Code du groupe');
+  action('✏️ Changer de pseudo',n=>http('PATCH','/rest/v1/profiles?id=eq.'+me,{pseudo:n}),'Nouveau pseudo');
+  const c=await http('GET','/rest/v1/contacts?select=contact_id&owner_id=eq.'+me);
+  if(c.length)(await http('GET','/rest/v1/profiles?select=id,pseudo&order=pseudo.asc&id=in.('+c.map(x=>x.contact_id)+')')).forEach(p=>item(p.pseudo,{friend:p.id}));
+  (await rpc('list_groups')).forEach(g=>item('👥 '+g.name,{group:g.id}));
+}
+async function load(){
+  const c=chat;if(!c)return;const me=s.user.id;
+  const m=c.group?await rpc('group_history',{p_id:c.group}):await http('GET',`/rest/v1/messages?select=id,sender_id,content,created_at&order=id.desc&limit=100&or=(and(sender_id.eq.${me},recipient_id.eq.${c.friend}),and(sender_id.eq.${c.friend},recipient_id.eq.${me}))`);
+  const conv=c.group?'g_'+c.group:'p_'+[me,c.friend].sort().join('_');
+  const ed=await rpc('sychat_edits_of',{p_conv:conv})||[];
+  let since=0;if(c.friend){const h=await http('GET',`/rest/v1/conversation_hidden?select=hidden_at&user_id=eq.${me}&other_user_id=eq.${c.friend}&limit=1`);if(h.length)since=Date.parse(h[0].hidden_at)}
+  const re=await rpc('sychat_reactions_of',{p_conv:conv})||[];
+  const now=JSON.stringify([m,ed,since,re]);if(c!==chat||now===shown)return;shown=now;
+  const top=m[0];if(top){const k=String(top.id??top.created_at);if(last&&k!==last&&top.sender_id!==me&&!document.hasFocus())new Notification('SyChat',{body:'Nouveau message'});last=k}
+  $('list').replaceChildren(...m.filter(o=>Date.parse(o.created_at)>since).reverse().map(o=>{
+    let text=o.content,edited=false,deleted=false;const key=String(o.id??o.sender_id+'|'+o.created_at);
+    for(const e of ed){if(String(e.msg)!==key)continue;const own=e.user===o.sender_id;
+      if(e.deleted&&(own||e.manager))deleted=true;else if(own&&!e.deleted){text=e.content;edited=true}}
+    const d=document.createElement('div'),h=document.createElement('small');d.className='m'+(o.sender_id===me?' me':'');
+    d.textContent=(c.group&&o.sender_id!==me?(o.pseudo||'Utilisateur')+' : ':'')+(deleted?'🚫 Message supprimé':plain(text));
+    h.textContent=new Date(o.created_at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+(edited&&!deleted?' · modifié':'');d.append(h);
+    let meta={};if(!deleted&&text.startsWith(MARK))try{meta=JSON.parse(text.slice(1,text.indexOf(MARK,1)))}catch{}
+    if(meta.p){const el=document.createElement(meta.m==='vid'?'video':'img');el.controls=true;d.prepend(el);media(meta.p).then(u=>el.src=u).catch(()=>el.alt='Média indisponible')}
+    const count={};for(const r of re)if(String(r.msg)===key)count[r.emoji]=(count[r.emoji]||0)+1;
+    const row=document.createElement('div');
+    const react=e=>{const b=document.createElement('button');b.textContent=e+(count[e]?' '+count[e]:'');b.onclick=()=>rpc('sychat_react',{p_conv:conv,p_msg:key,p_emoji:e}).then(load);row.append(b)};
+    Object.keys(count).forEach(react);d.append(row);
+    d.ondblclick=()=>{if(!row.dataset.open){row.dataset.open=1;['👍','❤️','😂','😮','😢'].filter(e=>!count[e]).forEach(react)}};
+    return d}));
+  $('list').scrollTop=1e9;
+}
+$('login').onsubmit=async e=>{e.preventDefault();try{s=null;save(await http('POST','/auth/v1/token?grant_type=password',{email:$('mail').value.trim(),password:$('pw').value}));await start()}catch{alert('Connexion impossible')}};
+let last=null;const urls={};
+function action(label,run,hint){
+  const b=document.createElement('button'),i=document.createElement('input');b.textContent=label;i.placeholder=hint+' puis Entrée';i.hidden=true;i.style.width='180px';
+  b.onclick=()=>{i.hidden=!i.hidden;i.focus()};
+  i.onkeydown=async e=>{if(e.key!=='Enter'||!i.value.trim())return;try{await run(i.value.trim());await start()}catch{alert('Action impossible')}};
+  $('nav').append(b,i)}
+function media(path){return urls[path]??=fetch(BASE+'/storage/v1/object/authenticated/sychat-media/'+path,{headers:{apikey:KEY,Authorization:'Bearer '+s.access_token}}).then(r=>{if(!r.ok){delete urls[path];throw Error()}return r.blob()}).then(b=>URL.createObjectURL(b))}
+$('leave').onclick=async()=>{if(!confirm('Quitter ce groupe ?'))return;await rpc('leave_group',{p_id:chat.group});location.reload()};
+$('plus').onclick=()=>$('file').click();
+$('file').onchange=async()=>{const f=$('file').files[0],c=chat;$('file').value='';if(!f||!c)return;
+  try{const me=s.user.id,video=f.type.startsWith('video/');let data=f;
+    if(!video){const im=await createImageBitmap(f),k=Math.min(1,1600/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=im.width*k;cv.height=im.height*k;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);data=await new Promise(r=>cv.toBlob(r,'image/jpeg',.85))}
+    const conv=c.group?'g_'+c.group:'p_'+[me,c.friend].sort().join('_'),path=conv+'/'+crypto.randomUUID()+(video?'.mp4':'.jpg');
+    await rpc('sychat_can_conv',{p_conv:conv});
+    const r=await fetch(BASE+'/storage/v1/object/sychat-media/'+path,{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+s.access_token,'Content-Type':video?f.type:'image/jpeg'},body:data});if(!r.ok)throw Error();
+    const content=MARK+JSON.stringify({m:video?'vid':'img',p:path})+MARK;
+    c.group?await rpc('send_group',{p_id:c.group,p_content:content}):await http('POST','/rest/v1/messages',{recipient_id:c.friend,content});await load()
+  }catch{alert('Envoi impossible')}};
+$('signup').onclick=async()=>{const n=$('pseudo').value.trim();if(!n||!$('login').reportValidity())return alert('Remplis e-mail, mot de passe et pseudo');
+  try{s=null;await http('POST','/auth/v1/signup',{email:$('mail').value.trim(),password:$('pw').value,data:{pseudo:n}});alert('Confirme ton compte avec l’e-mail reçu, puis connecte-toi')}catch{alert('Inscription impossible')}};
+$('bar').onsubmit=async e=>{e.preventDefault();const t=$('text').value.trim(),c=chat;if(!t)return;$('text').value='';
+  try{c.group?await rpc('send_group',{p_id:c.group,p_content:t}):await http('POST','/rest/v1/messages',{recipient_id:c.friend,content:t});await load()}catch{$('text').value=t;alert('Message non envoyé')}};
+setInterval(()=>load().catch(()=>{}),3000);
+if(s)start().catch(()=>{localStorage.clear();location.reload()});
+</script>

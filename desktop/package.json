@@ -1,0 +1,3 @@
+{"name":"sychat","version":"1.0.0","main":"main.js","description":"SyChat PC","author":"SyChat",
+"devDependencies":{"electron":"33.2.0","electron-builder":"25.1.8"},
+"build":{"appId":"fr.sychat.desktop","productName":"SyChat","files":["main.js","index.html"],"win":{"target":"portable"},"linux":{"target":"AppImage","category":"Network"}}}
