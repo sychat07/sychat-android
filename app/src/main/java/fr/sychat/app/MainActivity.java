@@ -1447,12 +1447,14 @@ public class MainActivity extends Activity {
             ui.removeCallbacks(poll);
             ui.postDelayed(poll, 3000);
         });
-        button(p, "Envoyer", ORANGE).setOnClickListener(v -> {
+        Runnable sendGroupMessage = () -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
             run(() -> rpc("send_group", new JSONObject().put("p_id", group).put("p_content", text)),
                 x -> { push("group", group); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
-        });
+        };
+        sendOnEnter(input, sendGroupMessage);
+        button(p, "Envoyer", ORANGE).setOnClickListener(v -> sendGroupMessage.run());
         poll.run();
     }
 
@@ -1687,12 +1689,14 @@ public class MainActivity extends Activity {
         sendLp.leftMargin = dp(8);
         sendLp.topMargin = dp(10);
         bar.addView(send, sendLp);
-        send.setOnClickListener(v -> {
+        Runnable sendPrivateMessage = () -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) return;
             run(() -> api("POST", "/rest/v1/messages", new JSONObject().put("recipient_id", friend).put("content", text)),
                 x -> { push("to", friend); input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
-        });
+        };
+        sendOnEnter(input, sendPrivateMessage);
+        send.setOnClickListener(v -> sendPrivateMessage.run());
         run(() -> {
             try {
                 JSONArray hidden = new JSONArray(api("GET", "/rest/v1/conversation_hidden?select=hidden_at&user_id=eq." + me
@@ -1904,6 +1908,21 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         p.addView(t, new LinearLayout.LayoutParams(p.getOrientation() == LinearLayout.HORIZONTAL ? -2 : -1, -2));
         return t;
+    }
+
+    private void sendOnEnter(EditText input, Runnable action) {
+        input.setSingleLine(true);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        input.setOnEditorActionListener((view, actionId, event) -> {
+            boolean enter = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                    || (event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == android.view.KeyEvent.ACTION_UP);
+            if (enter) {
+                action.run();
+                return true;
+            }
+            return false;
+        });
     }
 
     private EditText field(LinearLayout p, String hint, int type) {
