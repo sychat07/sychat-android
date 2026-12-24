@@ -399,6 +399,14 @@ public class MainActivity extends Activity {
         });
         option(p, "Personnes bloquées", this::showBlocked);
         section(p, "application");
+        run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
+            for (int i = 0; i < roles.length(); i++) {
+                if ("admin".equals(roles.optJSONObject(i).optString("role"))) {
+                    option(p, "Administration Sychat", this::showAdminPanel);
+                    break;
+                }
+            }
+        });
         option(p, ui_.getBoolean("notif", true) ? "Notifications : oui" : "Notifications : non", () -> {
             ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
             showProfile(name, code);
@@ -409,6 +417,151 @@ public class MainActivity extends Activity {
 
     private String rpc(String function, JSONObject body) throws Exception {
         return api("POST", "/rest/v1/rpc/" + function, body);
+    }
+
+
+    private void showAdminPanel() {
+        run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
+            boolean admin = false;
+            for (int i = 0; i < roles.length(); i++)
+                if ("admin".equals(roles.optJSONObject(i).optString("role"))) admin = true;
+            if (!admin) { toast("Accès administrateur refusé"); return; }
+            LinearLayout p = page();
+            button(p, "< retour au profil", DARK).setOnClickListener(v -> showContacts());
+            label(p, "Administration", 26, WHITE);
+            label(p, "Gestion de la communauté Sychat", 14, 0xFF999999);
+            option(p, "Utilisateurs", this::showAdminUsers);
+            option(p, "Signalements", this::showAdminReports);
+            option(p, "Actualiser", this::showAdminPanel);
+        });
+    }
+
+    private void showAdminUsers() {
+        LinearLayout p = page();
+        button(p, "< administration", DARK).setOnClickListener(v -> showAdminPanel());
+        label(p, "Utilisateurs", 24, WHITE);
+        LinearLayout list = column();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        run(() -> new JSONArray(api("GET",
+                "/rest/v1/profiles?select=id,pseudo,code,bio&order=pseudo.asc&limit=200", null)), users -> {
+            if (users.length() == 0) {
+                label(list, "Aucun utilisateur trouvé.", 15, 0xFF999999);
+                return;
+            }
+            for (int i = 0; i < users.length(); i++) {
+                JSONObject u = users.optJSONObject(i);
+                if (u == null) continue;
+                String name = u.optString("pseudo", "Utilisateur");
+                option(list, name + "  ·  " + u.optString("code"), () -> adminUserMenu(u));
+            }
+        });
+    }
+
+    private void adminUserMenu(JSONObject user) {
+        String id = user.optString("id");
+        String name = user.optString("pseudo", "Utilisateur");
+        if (id.isEmpty()) return;
+        String[] actions = {"Voir les informations", "Promouvoir modérateur", "Retirer le rôle modérateur", "Attribuer un badge"};
+        new AlertDialog.Builder(this).setTitle(name).setItems(actions, (d, which) -> {
+            if (which == 0) {
+                new AlertDialog.Builder(this).setTitle(name)
+                    .setMessage("ID : " + id + "\nCode : " + user.optString("code")
+                        + "\nBio : " + user.optString("bio"))
+                    .setPositiveButton("Fermer", null).show();
+            } else if (which == 1) {
+                if (id.equals(me)) { toast("Tu es déjà administrateur"); return; }
+                run(() -> {
+                    JSONArray existing = new JSONArray(api("GET",
+                        "/rest/v1/user_roles?select=role&user_id=eq." + id, null));
+                    if (existing.length() == 0)
+                        return api("POST", "/rest/v1/user_roles",
+                            new JSONObject().put("user_id", id).put("role", "moderator"));
+                    return api("PATCH", "/rest/v1/user_roles?user_id=eq." + id,
+                        new JSONObject().put("role", "moderator"));
+                }, x -> { toast(name + " est maintenant modérateur"); showAdminUsers(); });
+            } else if (which == 2) {
+                run(() -> api("DELETE", "/rest/v1/user_roles?user_id=eq." + id + "&role=eq.moderator", null),
+                    x -> { toast("Rôle modérateur retiré"); showAdminUsers(); });
+            } else if (which == 3) {
+                adminAssignBadge(id, name);
+            }
+        }).show();
+    }
+
+    private void adminAssignBadge(String userId, String name) {
+        run(() -> new JSONArray(api("GET",
+                "/rest/v1/badge_definitions?select=badge_key,name,description&order=name.asc", null)), badges -> {
+            if (badges.length() == 0) { toast("Aucun badge disponible"); return; }
+            String[] labels = new String[badges.length()];
+            for (int i = 0; i < badges.length(); i++) {
+                JSONObject b = badges.optJSONObject(i);
+                labels[i] = b.optString("name") + "  ·  " + b.optString("description");
+            }
+            new AlertDialog.Builder(this).setTitle("Badge pour " + name).setItems(labels, (d, w) -> {
+                String key = badges.optJSONObject(w).optString("badge_key");
+                run(() -> {
+                    JSONArray existing = new JSONArray(api("GET", "/rest/v1/user_badges?select=badge_key"
+                        + "&user_id=eq." + userId + "&badge_key=eq." + key, null));
+                    if (existing.length() > 0) return "";
+                    return api("POST", "/rest/v1/user_badges",
+                        new JSONObject().put("user_id", userId).put("badge_key", key).put("awarded_by", me));
+                }, x -> toast("Badge attribué à " + name));
+            }).setNegativeButton("Annuler", null).show();
+        });
+    }
+
+    private void showAdminReports() {
+        LinearLayout p = page();
+        button(p, "< administration", DARK).setOnClickListener(v -> showAdminPanel());
+        label(p, "Signalements", 24, WHITE);
+        LinearLayout list = column();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        label(list, "Signalements classiques", 17, ORANGE);
+        run(() -> new JSONArray(api("GET",
+                "/rest/v1/reports?select=id,reporter_id,reported_id,reason,created_at&order=created_at.desc&limit=100", null)), old -> {
+            if (old.length() == 0) label(list, "Aucun signalement classique.", 14, 0xFF999999);
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject r = old.optJSONObject(i);
+                if (r == null) continue;
+                String reason = r.optString("reason", "Sans motif");
+                option(list, reason + "  ·  " + r.optString("reported_id"), () ->
+                    new AlertDialog.Builder(this).setTitle("Signalement")
+                        .setMessage("Motif : " + reason + "\nAuteur : " + r.optString("reporter_id")
+                            + "\nUtilisateur signalé : " + r.optString("reported_id"))
+                        .setPositiveButton("Fermer", null).show());
+            }
+        });
+        label(list, "\nSignalements détaillés", 17, ORANGE);
+        run(() -> new JSONArray(api("GET",
+                "/rest/v1/sychat_reports?select=id,reporter_id,reported_user_id,reason,details,status,created_at&order=created_at.desc&limit=100", null)), reports -> {
+            if (reports.length() == 0) label(list, "Aucun signalement détaillé.", 14, 0xFF999999);
+            for (int i = 0; i < reports.length(); i++) {
+                JSONObject r = reports.optJSONObject(i);
+                if (r == null) continue;
+                String reportId = r.optString("id");
+                String reason = r.optString("reason", "Sans motif");
+                String status = r.optString("status", "pending");
+                option(list, "[" + status + "] " + reason, () ->
+                    new AlertDialog.Builder(this).setTitle("Signalement")
+                        .setMessage("Motif : " + reason + "\nDétails : " + r.optString("details")
+                            + "\nAuteur : " + r.optString("reporter_id")
+                            + "\nUtilisateur signalé : " + r.optString("reported_user_id")
+                            + "\nStatut : " + status)
+                        .setNegativeButton("Fermer", null)
+                        .setPositiveButton("Marquer examiné", (dlg, w) ->
+                            run(() -> api("PATCH", "/rest/v1/sychat_reports?id=eq." + reportId,
+                                    new JSONObject().put("status", "reviewed")),
+                                x -> { toast("Signalement mis à jour"); showAdminReports(); }))
+                        .setNeutralButton("Clôturer", (dlg, w) ->
+                            run(() -> api("PATCH", "/rest/v1/sychat_reports?id=eq." + reportId,
+                                    new JSONObject().put("status", "closed")),
+                                x -> { toast("Signalement clôturé"); showAdminReports(); })).show());
+            }
+        });
     }
 
     private void showBlocked() {
