@@ -1,6 +1,8 @@
 package fr.sychat.app;
 
 import android.app.*;
+import android.app.job.*;
+import android.content.ComponentName;
 import android.content.ClipData;
 import android.net.Uri;
 import android.content.IntentFilter;
@@ -24,13 +26,17 @@ import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 public class MainActivity extends Activity {
-    private static final String BASE = "https://ffcmhpeyuvlkoiubkeje.supabase.co";
-    private static final String KEY = "sb_publishable_GBAlDGIQDgxbElI58664lg_UlI1EerC";
-    private static final int ORANGE = 0xFF5EA1F0, DARK = 0xFF1C2733, WHITE = 0xFFF2EEEA;
+    static final String BASE = "https://ffcmhpeyuvlkoiubkeje.supabase.co";
+    static final String KEY = "sb_publishable_GBAlDGIQDgxbElI58664lg_UlI1EerC";
+    private static final int ORANGE = 0xFF8B5CF6, DARK = 0xFF17171F, WHITE = 0xFFF2EEEA;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
-    private static final int BG = 0xFF0E1621;
+    private static final int BG = 0xFF07070B;
+    static boolean visible;
+    private Runnable swipeLeft, swipeRight;
+    private GestureDetector gestures;
+    private int slide;
     private String token, me, peer, peerName, shown;
     private int screen;
     private Runnable poll;
@@ -46,6 +52,22 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         checkUpdate();
+        gestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                if (a == null) return false;
+                float dx = b.getX() - a.getX();
+                if (Math.abs(dx) < dp(90) || Math.abs(dx) < 2 * Math.abs(b.getY() - a.getY())) return false;
+                Runnable go = dx < 0 ? swipeLeft : swipeRight;
+                if (go == null) return false;
+                slide = dx < 0 ? 1 : -1;
+                go.run();
+                return true;
+            }
+        });
+        JobScheduler jobs = getSystemService(JobScheduler.class);
+        if (jobs.getPendingJob(1) == null) jobs.schedule(new JobInfo.Builder(1, new ComponentName(this, Notifier.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(15 * 60 * 1000).build());
         locked = prefs.contains("pin");
         if (me == null) showLogin(); else showContacts();
     }
@@ -98,6 +120,7 @@ public class MainActivity extends Activity {
 
     private void showContacts() {
         if (locked) return;
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
         peer = null;
         LinearLayout p = page();
         int id = screen;
@@ -107,12 +130,6 @@ public class MainActivity extends Activity {
         title.setTextSize(24);
         title.setTextColor(WHITE);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView add = avatar("+");
-        head.addView(add);
-        TextView settings = avatar("⚙");
-        ((LinearLayout.LayoutParams) settings.getLayoutParams()).leftMargin = dp(10);
-        head.addView(settings);
-        add.setOnClickListener(v -> addFriend());
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -127,25 +144,38 @@ public class MainActivity extends Activity {
             ui.postDelayed(poll, 5000);
         });
         poll.run();
+        LinearLayout nav = row(p);
+        nav.setBackground(round(DARK));
+        TextView[] tabs = new TextView[3];
+        String[] names = {"➕\nAjouter", "💬\nDiscussions", "👤\nProfil"};
+        for (int i = 0; i < 3; i++) {
+            tabs[i] = label(nav, names[i], 13, i == 1 ? 0xFFB79CFF : 0xFF8A8A99);
+            tabs[i].setPadding(0, dp(8), 0, dp(8));
+            tabs[i].setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        tabs[0].setOnClickListener(v -> addFriend());
+        swipeRight = this::addFriend;
         run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code&order=pseudo", null)), all -> {
             if (id != screen) return;
             for (int i = 0; i < all.length(); i++) {
                 JSONObject o = all.optJSONObject(i);
                 String name = o.optString("pseudo");
                 if (o.optString("id").equals(me)) {
-                    settings.setOnClickListener(v -> showProfile(name, o.optString("code")));
+                    swipeLeft = () -> showProfile(name, o.optString("code"));
+                    tabs[2].setOnClickListener(v -> { slide = 1; swipeLeft.run(); });
                     continue;
                 }
                 String friend = o.optString("id");
                 LinearLayout item = row(list);
-                item.setPadding(0, dp(8), 0, dp(8));
+                item.setBackground(round(DARK));
+                item.setPadding(dp(14), dp(14), dp(14), dp(14));
                 item.addView(avatar(name));
                 LinearLayout texts = column();
                 texts.setPadding(dp(14), 0, 0, 0);
                 label(texts, name, 17, WHITE).setGravity(Gravity.START);
                 label(texts, "Ouvrir la discussion", 14, 0xFF7F8C99).setGravity(Gravity.START);
                 item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-                item.setOnClickListener(v -> showChat(friend, name));
+                item.setOnClickListener(v -> { slide = 1; showChat(friend, name); });
             }
             if (list.getChildCount() == 0) label(list, "\nAucun contact.\nAjoute un ami avec son ID.", 15, 0xFF999999);
         });
@@ -272,7 +302,13 @@ public class MainActivity extends Activity {
 
     private void showProfile(String name, String code) {
         LinearLayout p = page();
+        swipeRight = this::showContacts;
+        TextView big = avatar(name);
+        big.setTextSize(40);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(96), dp(96));
+        size.gravity = Gravity.CENTER_HORIZONTAL;
         button(p, "←  Retour", DARK).setOnClickListener(v -> showContacts());
+        p.addView(big, size);
         label(p, "\nTon ID : " + code, 20, WHITE);
         button(p, "Copier mon ID", DARK).setOnClickListener(v -> {
             getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
@@ -341,9 +377,10 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(name.substring(0, 1).toUpperCase());
         t.setTextSize(20);
-        t.setTextColor(0xFF000000);
+        t.setTextColor(WHITE);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(round(ORANGE));
+        int[] colors = {ORANGE, 0xFFEC4899, 0xFF14B8A6, 0xFFF59E0B};
+        t.setBackground(round(colors[Math.floorMod(name.hashCode(), colors.length)]));
         t.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         return t;
     }
@@ -391,14 +428,16 @@ public class MainActivity extends Activity {
         EditText input = field(p, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         p.removeView(input);
         bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        swipeRight = this::showContacts;
         int id = screen;
-        poll = () -> run(() -> new JSONArray(api("GET", "/rest/v1/messages?select=sender_id,content,created_at&order=id.desc&limit=100"
+        poll = () -> run(() -> new JSONArray(api("GET", "/rest/v1/messages?select=id,sender_id,content,created_at&order=id.desc&limit=100"
                 + "&created_at=gt." + prefs.getString("cleared_" + friend, "1970-01-01T00:00:00Z")
                 + "&or=(and(sender_id.eq." + me + ",recipient_id.eq." + friend + "),and(sender_id.eq." + friend + ",recipient_id.eq." + me + "))", null)), m -> {
             if (id != screen) return;
             String now = m.toString();
             if (!now.equals(shown)) {
                 shown = now;
+                if (m.length() > 0) prefs.edit().putLong("last", Math.max(prefs.getLong("last", 0), m.optJSONObject(0).optLong("id"))).apply();
                 list.removeAllViews();
                 for (int i = m.length() - 1; i >= 0; i--) bubble(list, m.optJSONObject(i));
                 scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
@@ -426,7 +465,7 @@ public class MainActivity extends Activity {
         t.setText(m.optString("content") + "   " + time);
         t.setTextSize(16);
         t.setTextColor(WHITE);
-        t.setBackground(round(own ? 0xFF2B5278 : DARK));
+        t.setBackground(round(own ? ORANGE : DARK));
         t.setPadding(dp(14), dp(9), dp(14), dp(9));
         t.setMaxWidth(dp(270));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -442,10 +481,15 @@ public class MainActivity extends Activity {
     protected void onStop() { super.onStop(); locked = me != null && prefs.contains("pin"); }
 
     @Override
-    protected void onPause() { super.onPause(); ui.removeCallbacksAndMessages(null); }
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        return gestures.onTouchEvent(e) || super.dispatchTouchEvent(e);
+    }
 
     @Override
-    protected void onResume() { super.onResume(); if (poll != null) poll.run(); }
+    protected void onPause() { super.onPause(); visible = false; ui.removeCallbacksAndMessages(null); }
+
+    @Override
+    protected void onResume() { super.onResume(); visible = true; if (poll != null) poll.run(); }
 
     @Override
     public void onBackPressed() { if (me == null) { super.onBackPressed(); return; } if (peer != null) showContacts(); else super.onBackPressed(); }
@@ -539,12 +583,21 @@ public class MainActivity extends Activity {
         p.setPadding(dp(20), dp(20), dp(20), dp(20));
         p.setBackgroundColor(BG);
         setContentView(p);
+        swipeLeft = swipeRight = null;
+        if (slide != 0) {
+            p.setTranslationX(slide * getResources().getDisplayMetrics().widthPixels);
+            p.animate().translationX(0).setDuration(220).start();
+            slide = 0;
+        }
         return p;
     }
 
     private GradientDrawable round(int color) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
+        if (color == ORANGE) {
+            d.setOrientation(GradientDrawable.Orientation.TL_BR);
+            d.setColors(new int[] {0xFF8B5CF6, 0xFF3B82F6});
+        } else d.setColor(color);
         d.setCornerRadius(dp(22));
         return d;
     }
@@ -578,7 +631,7 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextColor(color == ORANGE ? 0xFF000000 : WHITE);
+        b.setTextColor(WHITE);
         b.setBackground(round(color));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
         lp.topMargin = dp(10);
