@@ -94,7 +94,6 @@ final class V20 {
         plus.setBackground(a.round(0xFF141414));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(48), a.dp(48));
         lp.rightMargin = a.dp(8);
-        lp.topMargin = a.dp(10);
         bar.addView(plus, 0, lp);
         plus.setOnClickListener(v -> {
             a.picking = true;
@@ -582,10 +581,11 @@ final class V20 {
                 a.picking = true;
                 a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 4);
             }
-            if (w == 4) ask("Boosts à dépenser", "Nombre", v -> {
-                if (v.matches("[1-9][0-9]{0,3}")) change("sychat_boost_group", json("p_group", group, "p_n", Integer.parseInt(v)), done);
-                else a.toast("Nombre invalide");
-            });
+            if (w == 4) a.run(() -> new JSONObject(a.rpc("sychat_boost_status", new JSONObject())), st ->
+                    ask("Dépenser (" + (st.optBoolean("admin") ? "illimité" : st.optInt("balance") + " restants") + ")", "Nombre", v -> {
+                        if (v.matches("[1-9][0-9]{0,3}")) change("sychat_boost_group", json("p_group", group, "p_n", Integer.parseInt(v)), done);
+                        else a.toast("Nombre invalide");
+                    }));
         }).show();
     }
 
@@ -602,13 +602,77 @@ final class V20 {
 
     // ---------- Boosts ----------
 
-    void showStatus() {
+    private static final String PAYPAL = "https://paypal.me/Skyrez64";
+
+    /** Onglet Boost : solde, abonnement et achat. */
+    void boostPage(LinearLayout p, int screen) {
+        TextView balance = a.text(p, "Chargement…", 30, 0xFFEDEDED);
+        TextView status = a.text(p, "", 14, 0xFF9A9AA2);
+        a.text(p, "\n1. Indique l’ID du compte à booster\n2. Paie avec PayPal et écris cet ID dans le message du paiement\n3. L’administrateur vérifie puis active (2 Boosts par mois)\n", 14, 0xFFEDEDED);
+        EditText code = new EditText(a);
+        code.setHint("Ton ID SyChat");
+        code.setHintTextColor(0xFF777777);
+        code.setTextColor(0xFFEDEDED);
+        code.setSingleLine(true);
+        code.setBackground(a.round(0xFF141414));
+        code.setPadding(a.dp(18), a.dp(14), a.dp(18), a.dp(14));
+        p.addView(code, new LinearLayout.LayoutParams(-1, -2));
+        Button pay = a.button(p, "Acheter avec PayPal", MainActivity.ORANGE);
+        String[] price = {""};
         a.run(() -> new JSONObject(a.rpc("sychat_boost_status", new JSONObject())), s -> {
-            String text = "Abonnement : " + s.optString("price") + "/mois (2 Boosts par mois)\n\n"
-                    + (s.optBoolean("admin") ? "Boosts : illimités" : "Boosts disponibles : " + s.optInt("balance"))
-                    + (s.isNull("expires") ? "\nAucun abonnement actif. Contacte un administrateur pour l’activer."
-                            : "\nActif jusqu’au " + s.optString("expires"));
-            new Popup(a).setTitle("SyChat Boost").setMessage(text).setNegativeButton("Fermer", null).show();
+            if (screen != a.screen) return;
+            price[0] = s.optString("price");
+            balance.setText("🚀 " + (s.optBoolean("admin") ? "Boosts illimités" : s.optInt("balance") + " Boosts restants"));
+            status.setText((s.isNull("expires") ? "Aucun abonnement actif" : "Abonnement actif jusqu’au " + s.optString("expires"))
+                    + " · " + price[0] + "/mois");
+            pay.setText("Acheter avec PayPal (" + price[0] + ")");
+        });
+        a.run(() -> new JSONArray(a.api("GET", "/rest/v1/profiles?select=code&id=eq." + a.me, null)), rows -> {
+            if (code.length() == 0 && rows.length() > 0) code.setText(rows.optJSONObject(0).optString("code"));
+        });
+        pay.setOnClickListener(v -> {
+            String id = code.getText().toString().trim();
+            if (id.isEmpty()) { a.toast("Indique ton ID"); return; }
+            pay.setEnabled(false);
+            a.run(() -> {
+                try {
+                    return a.rpc("sychat_request_boost", json("p_code", id));
+                } finally {
+                    a.runOnUiThread(() -> pay.setEnabled(true));
+                }
+            }, x -> {
+                a.getSystemService(android.content.ClipboardManager.class)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("ID", id));
+                a.toast("ID copié : colle-le dans le message PayPal");
+                String amount = price[0].replaceAll("[^0-9,.]", "").replace(',', '.');
+                String url = amount.matches("[0-9]+(\\.[0-9]{1,2})?") ? PAYPAL + "/" + amount + "EUR" : PAYPAL;
+                try {
+                    a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (android.content.ActivityNotFoundException e) {
+                    a.toast("Ouvre " + url);
+                }
+            });
+        });
+    }
+
+    /** Administration : demandes en attente. */
+    void requests(LinearLayout p, int screen, Runnable reload) {
+        a.text(p, "Vérifie que le paiement est bien arrivé sur PayPal avant d’activer.", 13, 0xFF9A9AA2);
+        a.run(() -> new JSONArray(a.rpc("sychat_requests_list", new JSONObject())), list -> {
+            if (screen != a.screen) return;
+            if (list.length() == 0) a.text(p, "Aucune demande.", 14, 0xFF9A9AA2);
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject r = list.optJSONObject(i);
+                String label = r.optString("pseudo") + " · ID " + r.optString("code");
+                Button b = a.button(p, label + " · " + r.optString("date"), 0xFF141414);
+                b.setOnClickListener(v -> new Popup(a).setTitle(label)
+                        .setMessage("Demandé par " + r.optString("from_pseudo"))
+                        .setPositiveButton("Activer 1 mois", (d, w) -> change("sychat_request_done",
+                                json("p_id", r.optLong("id"), "p_ok", true), reload))
+                        .setNeutralButton("Refuser", (d, w) -> change("sychat_request_done",
+                                json("p_id", r.optLong("id"), "p_ok", false), reload))
+                        .setNegativeButton("Fermer", null).show());
+            }
         });
     }
 

@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     volatile String token;
     String me;
     private String peer, peerName, shown;
-    private int screen;
+    int screen;
     private Runnable poll;
     private boolean locked;
     private CancellationSignal fingerprint;
@@ -797,6 +797,7 @@ public class MainActivity extends Activity {
         entry(p, tileIcon("group"), "Utilisateurs", "Profils, rôles et badges", this::showAdminUsers);
         entry(p, tileIcon("flag"), "Signalements", "Lire et traiter les alertes", () -> showAdminReports(true));
         entry(p, tileIcon("group"), "Boosts", "Modifier le prix mensuel", v20::editPrice);
+        entry(p, tileIcon("flag"), "Demandes de Boost", "Paiements à vérifier et activer", this::showBoostRequests);
         // La base refuse de toute façon les données aux non-administrateurs.
         run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
             boolean admin = false;
@@ -1017,13 +1018,29 @@ public class MainActivity extends Activity {
         bar.setBackground(round(0xFF121214));
         bar.setPadding(dp(4), dp(4), dp(4), dp(4));
         p.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        for (boolean tab : new boolean[] {false, true}) {
-            TextView t = label(bar, tab ? "Groupes" : "Conversations", 14, tab == groups ? 0xFF06120D : 0xFF9A9AA2);
+        String[] names = {"Conversations", "Groupes", "🚀 Boost"};
+        for (int i = 0; i < names.length; i++) {
+            int index = i, selected = groups ? 1 : 0;
+            TextView t = label(bar, names[i], 14, i == selected ? 0xFF06120D : 0xFF9A9AA2);
             bold(t);
-            if (tab == groups) t.setBackground(round(ORANGE));
+            if (i == selected) t.setBackground(round(ORANGE));
             t.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1));
-            if (tab != groups) t.setOnClickListener(v -> { if (tab) showGroups(); else showContacts(); });
+            if (i != selected) t.setOnClickListener(v -> {
+                if (index == 0) showContacts(); else if (index == 1) showGroups(); else showBoost();
+            });
         }
+    }
+
+    private void showBoost() {
+        if (locked) return;
+        peer = null;
+        LinearLayout p = adminPage("SyChat Boost", this::showContacts);
+        v20.boostPage(p, screen);
+    }
+
+    private void showBoostRequests() {
+        LinearLayout p = adminPage("Demandes de Boost", this::showAdminPanel);
+        v20.requests(p, screen, this::showBoostRequests);
     }
 
     private void showGroups() {
@@ -1175,7 +1192,7 @@ public class MainActivity extends Activity {
         backSettings.setOnClickListener(v -> showContacts());
         label(head, "Paramètres", 25, WHITE).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         label(p, "Personnalise ton expérience Sychat.", 14, 0xFF8994A3).setGravity(Gravity.START);
-        option(p, "SyChat Boost", v20::showStatus);
+        option(p, "SyChat Boost", this::showBoost);
         section(p, "personnalisation");
         option(p, "Thème et couleurs", this::showThemeSettings);
         option(p, "Notifications", () -> {
@@ -1462,6 +1479,11 @@ public class MainActivity extends Activity {
         EditText input = field(p, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         p.removeView(input);
         bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.setBaselineAligned(false);
+        bar.setGravity(Gravity.BOTTOM);
+        bar.setPadding(0, 0, 0, dp(4));
+        input.setMinHeight(dp(48));
+        input.setMinimumHeight(dp(48));
         v20.plus(bar, input);
         poll = () -> run(() -> {
             v20.loadInfo(group);
@@ -1513,7 +1535,6 @@ public class MainActivity extends Activity {
         send.setBackground(round(ORANGE));
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         sendLp.leftMargin = dp(8);
-        sendLp.topMargin = dp(10);
         bar.addView(send, sendLp);
         send.setOnClickListener(v -> sendGroupMessage.run());
         poll.run();
@@ -1732,6 +1753,11 @@ public class MainActivity extends Activity {
         EditText input = field(p, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         p.removeView(input);
         bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.setBaselineAligned(false);
+        bar.setGravity(Gravity.BOTTOM);
+        bar.setPadding(0, 0, 0, dp(4));
+        input.setMinHeight(dp(48));
+        input.setMinimumHeight(dp(48));
         swipeRight = this::showContacts;
         int id = screen;
         poll = () -> run(() -> { v20.loadReactions(conv); return new JSONArray(api("GET", "/rest/v1/messages?select=id,sender_id,content,created_at&order=id.desc&limit=100"
@@ -1756,7 +1782,6 @@ public class MainActivity extends Activity {
         send.setBackground(round(ORANGE));
         LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(48), dp(48));
         sendLp.leftMargin = dp(8);
-        sendLp.topMargin = dp(10);
         bar.addView(send, sendLp);
         Runnable sendPrivateMessage = () -> {
             String text = input.getText().toString().trim();
