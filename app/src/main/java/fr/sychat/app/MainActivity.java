@@ -1485,8 +1485,8 @@ public class MainActivity extends Activity {
         Consumer<View> groupOptions = anchor -> {
             boolean manage = v20.info.optBoolean("manage");
             String leave = owner ? "Supprimer le groupe" : "Quitter le groupe";
-            String[] choices = manage ? new String[] {"Copier le code " + g.optString("code"), leave, "Personnaliser"}
-                    : new String[] {"Copier le code " + g.optString("code"), leave};
+            String[] choices = manage ? new String[] {"Copier le code " + g.optString("code"), leave, "Booster le groupe", "Personnaliser"}
+                    : new String[] {"Copier le code " + g.optString("code"), leave, "Booster le groupe"};
             new Popup(this).setTitle("Groupe").setItems(choices, (d, w) -> {
                 if (w == 0) {
                     getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Code", g.optString("code")));
@@ -1494,7 +1494,8 @@ public class MainActivity extends Activity {
                 }
                 if (w == 1) confirm(leave + " ?", () ->
                         run(() -> rpc("leave_group", new JSONObject().put("p_id", group)), x -> showGroups()));
-                if (w == 2) v20.groupMenu(group, reload);
+                if (w == 2) v20.boostMenu(group, reload);
+                if (w == 3) v20.groupMenu(group, reload);
             }).show();
         };
         v20.header(head, g.optString("name"), this::showGroups, groupOptions);

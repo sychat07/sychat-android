@@ -530,16 +530,11 @@ final class V20 {
 
     /** Tag coloré à côté du pseudo. */
     void tag(LinearLayout line, String user) {
+        JSONObject g = info.optJSONObject("style");
+        if (g != null && !g.isNull("tag")) chip(line, g.optString("tag"), g.optString("tag_color1"),
+                g.isNull("tag_color2") ? "" : g.optString("tag_color2"));
         JSONObject tags = info.optJSONObject("tags"), t = tags == null ? null : tags.optJSONObject(user);
-        if (t == null) return;
-        TextView view = new TextView(a);
-        view.setText("  [" + t.optString("tag") + "]");
-        view.setTextSize(12);
-        int first = Color.parseColor(t.optString("color1"));
-        view.setTextColor(first);
-        if (!t.isNull("color2")) view.getPaint().setShader(new LinearGradient(0, 0, a.dp(90), 0,
-                first, Color.parseColor(t.optString("color2")), Shader.TileMode.MIRROR));
-        line.addView(view);
+        if (t != null) chip(line, t.optString("tag"), t.optString("color1"), t.isNull("color2") ? "" : t.optString("color2"));
     }
 
     private static Bitmap decode(String text) {
@@ -570,7 +565,7 @@ final class V20 {
     }
 
     void groupMenu(String group, Runnable done) {
-        String[] items = {"Nom", "Description", "Photo", "Bannière (10 Boosts)", "Dépenser des Boosts"};
+        String[] items = {"Nom", "Description", "Photo", "Bannière (10 Boosts)", "Tag du groupe"};
         new Popup(a).setTitle("Personnaliser le groupe").setItems(items, (d, w) -> {
             if (w == 0) ask("Nom", "30 caractères max", v -> { if (!v.isEmpty()) change("sychat_set_style", json("p_group", group, "p_name", v), done); });
             if (w == 1) ask("Description", "200 caractères max", v -> change("sychat_set_style", json("p_group", group, "p_description", v), done));
@@ -581,12 +576,36 @@ final class V20 {
                 a.picking = true;
                 a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 4);
             }
-            if (w == 4) a.run(() -> new JSONObject(a.rpc("sychat_boost_status", new JSONObject())), st ->
-                    ask("Dépenser (" + (st.optBoolean("admin") ? "illimité" : st.optInt("balance") + " restants") + ")", "Nombre", v -> {
-                        if (v.matches("[1-9][0-9]{0,3}")) change("sychat_boost_group", json("p_group", group, "p_n", Integer.parseInt(v)), done);
-                        else a.toast("Nombre invalide");
-                    }));
+            if (w == 4) ask("Tag du groupe", "Ex : DEV #FF0000 (#0000FF)", t -> {
+                java.util.regex.Matcher x = java.util.regex.Pattern
+                        .compile("(.{1,6}?)\\s+(#[0-9A-Fa-f]{6})(?:\\s+(#[0-9A-Fa-f]{6}))?").matcher(t);
+                if (t.isEmpty()) change("sychat_set_group_tag", json("p_group", group, "p_tag", "", "p_color1", "#FFFFFF", "p_color2", JSONObject.NULL), done);
+                else if (x.matches()) change("sychat_set_group_tag", json("p_group", group, "p_tag", x.group(1), "p_color1", x.group(2),
+                        "p_color2", x.group(3) == null ? JSONObject.NULL : x.group(3)), done);
+                else a.toast("Format : TAG #RRGGBB, puis #RRGGBB pour un dégradé");
+            });
         }).show();
+    }
+
+    void boostMenu(String group, Runnable done) {
+        a.run(() -> new JSONObject(a.rpc("sychat_boost_status", new JSONObject())), st ->
+                ask("Booster (" + (st.optBoolean("admin") ? "illimité" : st.optInt("balance") + " restants") + ")", "Nombre", v -> {
+                    if (v.matches("[1-9][0-9]{0,3}")) change("sychat_boost_group", json("p_group", group, "p_n", Integer.parseInt(v)), done);
+                    else a.toast("Nombre invalide");
+                }));
+    }
+
+    private void chip(LinearLayout line, String label, String c1, String c2) {
+        if (label.isEmpty() || c1.isEmpty()) return;
+        TextView view = new TextView(a);
+        view.setText("  [" + label + "]");
+        view.setTextSize(12);
+        int first = Color.parseColor(c1);
+        view.setTextColor(first);
+        view.setShadowLayer(8f, 0, 0, first);
+        if (!c2.isEmpty()) view.getPaint().setShader(new LinearGradient(0, 0, a.dp(90), 0,
+                first, Color.parseColor(c2), Shader.TileMode.MIRROR));
+        line.addView(view);
     }
 
     void tagMenu(String group, String user, Runnable done) {
