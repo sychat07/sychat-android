@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private SharedPreferences ui_;
     private boolean picking, pickingBanner;
     private String friendPhoto;
+    private Runnable back;
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -156,14 +157,15 @@ public class MainActivity extends Activity {
         poll.run();
         LinearLayout nav = row(p);
         nav.setBackground(round(DARK));
-        TextView[] tabs = new TextView[3];
-        String[] names = {"➕\nAjouter", "💬\nDiscussions", "👤\nProfil"};
-        for (int i = 0; i < 3; i++) {
+        TextView[] tabs = new TextView[4];
+        String[] names = {"➕\nAjouter", "💬\nDiscussions", "👤\nProfil", "👥\nGroupes"};
+        for (int i = 0; i < 4; i++) {
             tabs[i] = label(nav, names[i], 13, i == 1 ? ORANGE : 0xFF8A8A99);
             tabs[i].setPadding(0, dp(8), 0, dp(8));
             tabs[i].setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         }
         tabs[0].setOnClickListener(v -> addFriend());
+        tabs[3].setOnClickListener(v -> { slide = 1; showGroups(); });
         swipeRight = this::addFriend;
         run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=id,pseudo,code,avatar&order=pseudo", null)), all -> {
             if (id != screen) return;
@@ -188,6 +190,7 @@ public class MainActivity extends Activity {
                 label(texts, name, 17, WHITE).setGravity(Gravity.START);
                 label(texts, "Ouvrir la discussion", 14, 0xFF7F8C99).setGravity(Gravity.START);
                 item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+                item.setOnLongClickListener(v -> { chatMenu(v, friend); return true; });
                 item.setOnClickListener(v -> { slide = 1; friendPhoto = pic; showChat(friend, name); });
             }
             if (list.getChildCount() == 0) label(list, "\nAucun contact.\nAjoute un ami avec son ID.", 15, 0xFF999999);
@@ -213,6 +216,7 @@ public class MainActivity extends Activity {
     private void chatMenu(View anchor, String friend) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add(0, 1, 0, "Supprimer la conversation");
+        menu.getMenu().add(0, 4, 0, "Supprimer le contact");
         menu.getMenu().add(0, 2, 0, "Bloquer");
         menu.getMenu().add(0, 3, 0, "Signaler");
         menu.setOnMenuItemClickListener(item -> {
@@ -220,6 +224,8 @@ public class MainActivity extends Activity {
                 prefs.edit().putString("cleared_" + friend, java.time.Instant.now().toString()).apply();
                 showContacts();
             });
+            if (item.getItemId() == 4) confirm("Supprimer ce contact de ta liste ?", () ->
+                run(() -> rpc("remove_contact", new JSONObject().put("p_id", friend)), x -> showContacts()));
             if (item.getItemId() == 2) confirm("Bloquer cette personne ?", () -> run(() -> {
                 try {
                     api("POST", "/rest/v1/refused", new JSONObject().put("blocked_id", friend));
@@ -391,8 +397,7 @@ public class MainActivity extends Activity {
                     showProfile(name, code);
                 }).show();
         });
-        option(p, "Débloquer tout le monde", () -> confirm("Débloquer toutes les personnes ?", () ->
-            run(() -> api("DELETE", "/rest/v1/refused?owner_id=eq." + me, null), x -> toast("Débloqué"))));
+        option(p, "Personnes bloquées", this::showBlocked);
         section(p, "application");
         option(p, ui_.getBoolean("notif", true) ? "Notifications : oui" : "Notifications : non", () -> {
             ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
@@ -400,6 +405,125 @@ public class MainActivity extends Activity {
         });
         option(p, "Chercher une mise à jour", () -> { toast("Recherche..."); checkUpdate(); });
         option(p, "Se déconnecter", () -> confirm("Se déconnecter ?", this::logout));
+    }
+
+    private String rpc(String function, JSONObject body) throws Exception {
+        return api("POST", "/rest/v1/rpc/" + function, body);
+    }
+
+    private void showBlocked() {
+        run(() -> new JSONArray(rpc("blocked_list", new JSONObject())), a -> {
+            if (a.length() == 0) { toast("Personne n’est bloqué"); return; }
+            String[] names = new String[a.length()];
+            for (int i = 0; i < names.length; i++) names[i] = a.optJSONObject(i).optString("pseudo");
+            new AlertDialog.Builder(this).setTitle("Toucher pour débloquer").setItems(names, (d, w) ->
+                run(() -> api("DELETE", "/rest/v1/refused?blocked_id=eq." + a.optJSONObject(w).optString("id"), null),
+                    x -> toast(names[w] + " débloqué"))).show();
+        });
+    }
+
+    private void showGroups() {
+        if (locked) return;
+        peer = null;
+        LinearLayout p = page();
+        int id = screen;
+        back = swipeRight = this::showContacts;
+        button(p, "< discussions", DARK).setOnClickListener(v -> showContacts());
+        label(p, "Groupes", 24, WHITE);
+        option(p, "Créer un groupe", this::createGroup);
+        option(p, "Rejoindre avec un code", () -> {
+            EditText code = new EditText(this);
+            new AlertDialog.Builder(this).setTitle("Code du groupe").setView(code).setNegativeButton("Annuler", null)
+                .setPositiveButton("Rejoindre", (d, w) -> run(() -> rpc("join_group",
+                        new JSONObject().put("p_code", code.getText().toString().trim())), x -> showGroups())).show();
+        });
+        LinearLayout list = column();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        run(() -> new JSONArray(rpc("list_groups", new JSONObject())), a -> {
+            if (id != screen) return;
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject g = a.optJSONObject(i);
+                boolean joined = g.optBoolean("joined"), open = g.optBoolean("is_public");
+                option(list, (open ? "# " : "🔒 ") + g.optString("name") + (joined ? "" : "  · rejoindre"), () -> {
+                    if (joined) showGroup(g);
+                    else run(() -> rpc("join_group", new JSONObject().put("p_code", g.optString("code"))), x -> showGroups());
+                });
+            }
+        });
+    }
+
+    private void createGroup() {
+        EditText name = new EditText(this);
+        name.setHint("Nom (3 à 30 caractères)");
+        new AlertDialog.Builder(this).setTitle("Nouveau groupe").setView(name)
+            .setPositiveButton("Privé", (d, w) -> create(name.getText().toString().trim(), false))
+            .setNeutralButton("Public", (d, w) -> create(name.getText().toString().trim(), true))
+            .setNegativeButton("Annuler", null).show();
+    }
+
+    private void create(String name, boolean open) {
+        if (name.length() < 3 || name.length() > 30) { toast("Nom : 3 à 30 caractères"); return; }
+        run(() -> rpc("create_group", new JSONObject().put("p_name", name).put("p_public", open)), x -> showGroups());
+    }
+
+    private void showGroup(JSONObject g) {
+        if (locked) return;
+        String group = g.optString("id");
+        boolean owner = g.optString("owner_id").equals(me);
+        LinearLayout p = page();
+        int id = screen;
+        shown = "";
+        back = swipeRight = this::showGroups;
+        button(p, "< " + g.optString("name"), DARK).setOnClickListener(v -> showGroups());
+        option(p, "Code : " + g.optString("code") + " (copier)", () -> {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Code", g.optString("code")));
+            toast("Code copié");
+        });
+        option(p, owner ? "Supprimer le groupe" : "Quitter le groupe", () -> confirm("Confirmer ?", () ->
+            run(() -> rpc("leave_group", new JSONObject().put("p_id", group)), x -> showGroups())));
+        LinearLayout list = column();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        EditText input = field(p, "Message", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        poll = () -> run(() -> new JSONArray(rpc("group_history", new JSONObject().put("p_id", group))), m -> {
+            if (id != screen) return;
+            if (!m.toString().equals(shown)) {
+                shown = m.toString();
+                list.removeAllViews();
+                for (int i = m.length() - 1; i >= 0; i--) {
+                    JSONObject o = m.optJSONObject(i);
+                    bubble(list, o);
+                    String sender = o.optString("sender_id");
+                    if (!sender.equals(me)) list.getChildAt(list.getChildCount() - 1).setOnLongClickListener(v -> {
+                        memberMenu(group, sender, o.optString("pseudo"), owner);
+                        return true;
+                    });
+                }
+                scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+            }
+            ui.removeCallbacks(poll);
+            ui.postDelayed(poll, 3000);
+        });
+        button(p, "Envoyer", ORANGE).setOnClickListener(v -> {
+            String text = input.getText().toString().trim();
+            if (text.isEmpty()) return;
+            run(() -> rpc("send_group", new JSONObject().put("p_id", group).put("p_content", text)),
+                x -> { input.setText(""); if (id == screen) { ui.removeCallbacks(poll); poll.run(); } });
+        });
+        poll.run();
+    }
+
+    private void memberMenu(String group, String user, String name, boolean owner) {
+        String[] actions = owner ? new String[] {"Signaler", "Bloquer", "Exclure du groupe"} : new String[] {"Signaler", "Bloquer"};
+        new AlertDialog.Builder(this).setTitle(name).setItems(actions, (d, w) -> {
+            if (w == 0) run(() -> api("POST", "/rest/v1/reports",
+                    new JSONObject().put("reported_id", user).put("reason", "Message dans le groupe " + group)), x -> toast("Signalement envoyé"));
+            if (w == 1) run(() -> api("POST", "/rest/v1/refused", new JSONObject().put("blocked_id", user)), x -> toast("Bloqué"));
+            if (w == 2) run(() -> rpc("kick_member", new JSONObject().put("p_id", group).put("p_user", user)), x -> toast("Exclu"));
+        }).show();
     }
 
     private void section(LinearLayout p, String title) {
@@ -593,7 +717,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         String time = java.time.OffsetDateTime.parse(m.optString("created_at"))
                 .atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
-        t.setText(m.optString("content") + "   " + time);
+        t.setText((own || !m.has("pseudo") ? "" : m.optString("pseudo") + "\n") + m.optString("content") + "   " + time);
         t.setTextSize(16);
         t.setTextColor(WHITE);
         t.setBackground(round(own ? ORANGE : DARK));
@@ -624,7 +748,7 @@ public class MainActivity extends Activity {
     protected void onResume() { super.onResume(); visible = true; if (poll != null) poll.run(); }
 
     @Override
-    public void onBackPressed() { if (me == null) { super.onBackPressed(); return; } if (peer != null) showContacts(); else super.onBackPressed(); }
+    public void onBackPressed() { if (back != null) { back.run(); return; } if (me == null) { super.onBackPressed(); return; } if (peer != null) showContacts(); else super.onBackPressed(); }
 
     private <T> void run(Job<T> job, Consumer<T> done) {
         net.execute(() -> {
@@ -710,6 +834,7 @@ public class MainActivity extends Activity {
     private LinearLayout page() {
         screen++;
         poll = null;
+        back = null;
         ui.removeCallbacksAndMessages(null);
         LinearLayout p = column();
         p.setPadding(dp(20), dp(20), dp(20), dp(20));
