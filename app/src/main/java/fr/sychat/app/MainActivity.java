@@ -512,9 +512,15 @@ public class MainActivity extends Activity {
         });
         IconView pen = new IconView(this, "edit", WHITE);
         pen.setBackground(round(DARK));
-        profileHead.addView(pen, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams penPlace = new LinearLayout.LayoutParams(dp(44), dp(44));
+        penPlace.rightMargin = dp(8);
+        profileHead.addView(pen, penPlace);
+        IconView profileSettings = new IconView(this, "settings", WHITE);
+        profileSettings.setBackground(round(DARK));
+        profileSettings.setOnClickListener(v -> showSettings());
+        profileHead.addView(profileSettings, new LinearLayout.LayoutParams(dp(44), dp(44)));
         pen.setOnClickListener(z -> new V20.Menu(this).setTitle("Modifier")
-            .setItems(new String[] {"Statut", "Bio", "Photo", "Bannière", "Pseudo", "Copier l’ID", "Paramètres"}, (dd, which) -> {
+            .setItems(new String[] {"Statut", "Bio", "Photo", "Bannière", "Pseudo", "Copier l’ID"}, (dd, which) -> {
                 if (which == 0) editStatus();
                 if (which == 1) {
             EditText input = new EditText(this);
@@ -538,7 +544,6 @@ public class MainActivity extends Activity {
                     run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> showProfile(n, code));
                 }).show();
                 }
-                if (which == 6) showSettings();
                 if (which == 5) {
                     getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
                     toast("ID copié");
@@ -1208,7 +1213,11 @@ public class MainActivity extends Activity {
     }
 
     private void showSettings() {
-        LinearLayout p = page();
+        LinearLayout outer = page();
+        LinearLayout p = column();
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(p);
+        outer.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
         back = this::showContacts;
         LinearLayout head = row(p);
         TextView backSettings = label(head, "‹", 30, WHITE);
