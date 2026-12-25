@@ -314,9 +314,26 @@ final class V20 {
                 t.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
                 if (previews == null) a.decorate(t, items[i]);
                 else try {
-                    android.graphics.drawable.Drawable icon = a.getPackageManager().getActivityInfo(
+                    int id = a.getPackageManager().getActivityInfo(
                             new android.content.ComponentName(a, a.getPackageName() + "." + previews[i]),
-                            android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS).loadIcon(a.getPackageManager());
+                            android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS).icon;
+                    android.graphics.drawable.Drawable icon = a.getDrawable(id);
+                    if (icon instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+                        // Dessin des deux calques : la palette grise du téléphone n'est pas appliquée.
+                        android.graphics.drawable.AdaptiveIconDrawable layers = (android.graphics.drawable.AdaptiveIconDrawable) icon;
+                        int size = a.dp(52);
+                        Bitmap image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                        android.graphics.Canvas canvas = new android.graphics.Canvas(image);
+                        android.graphics.Path round = new android.graphics.Path();
+                        round.addRoundRect(0, 0, size, size, size / 4f, size / 4f, android.graphics.Path.Direction.CW);
+                        canvas.clipPath(round);
+                        for (android.graphics.drawable.Drawable layer : new android.graphics.drawable.Drawable[] {layers.getBackground(), layers.getForeground()}) {
+                            if (layer == null) continue;
+                            layer.setBounds(-size / 4, -size / 4, size + size / 4, size + size / 4);
+                            layer.draw(canvas);
+                        }
+                        icon = new android.graphics.drawable.BitmapDrawable(a.getResources(), image);
+                    }
                     icon.setBounds(0, 0, a.dp(52), a.dp(52));
                     t.setCompoundDrawables(icon, null, null, null);
                     t.setCompoundDrawablePadding(a.dp(16));
