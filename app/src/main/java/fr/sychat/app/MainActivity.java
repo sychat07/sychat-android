@@ -1259,6 +1259,10 @@ public class MainActivity extends Activity {
             }).show());
         section(p, "sécurité");
         option(p, "Mon profil", () -> run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code&id=eq." + me, null)), a -> { if (a.length() > 0) showProfile(a.optJSONObject(0).optString("pseudo"), a.optJSONObject(0).optString("code")); }));
+        option(p, ui_.getBoolean("noshot", false) ? "Captures : bloquées" : "Captures : autorisées", () -> {
+            ui_.edit().putBoolean("noshot", !ui_.getBoolean("noshot", false)).apply();
+            showSettings();
+        });
         option(p, "Bloqués", this::showBlocked);
         option(p, prefs.contains("pin") ? "PIN : activé" : "PIN : désactivé", () -> {
             if (prefs.contains("pin")) { prefs.edit().remove("pin").apply(); toast("Verrouillage désactivé"); showSettings(); return; }
@@ -1709,7 +1713,7 @@ public class MainActivity extends Activity {
             {"Description", "edit"}, {"Photo", "image"}, {"Bannière", "image"}, {"Boost", "bolt"}, {"Couleurs", "palette"},
             {"Personnaliser", "palette"}, {"Tag", "palette"}, {"Thème", "moon"}, {"Sombre", "moon"}, {"Clair", "sun"},
             {"Système", "app"}, {"Notif", "bell"}, {"Icône", "app"}, {"Mon profil", "user"}, {"Membre", "user"},
-            {"PIN", "lock"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
+            {"PIN", "lock"}, {"Captures", "image"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
         for (String[] entry : map) {
             if (!label.startsWith(entry[0])) continue;
             IconView icon = new IconView(this, entry[1], entry[1].equals("trash") || label.startsWith("Déconnexion") ? 0xFFFF5A5F : WHITE);
@@ -2107,8 +2111,9 @@ public class MainActivity extends Activity {
     /** Aperçu noir dans les applis récentes quand un verrou est activé. */
     private void hidePreview() {
         boolean locks = prefs.contains("pin") || prefs.getBoolean("bio", false);
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!locks);
-        else if (locks) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        boolean blocked = ui_.getBoolean("noshot", false);
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!locks && !blocked);
+        if (blocked || (locks && Build.VERSION.SDK_INT < 33)) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
     }
 
