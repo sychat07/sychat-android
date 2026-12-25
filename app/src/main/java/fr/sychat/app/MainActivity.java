@@ -1428,6 +1428,8 @@ public class MainActivity extends Activity {
         IconView(Context context, String kind, int color) {
             super(context);
             this.kind = kind;
+            // En thème clair : icônes noires (la corbeille reste rouge).
+            if (LIGHT && color != 0xFFFF5A5F) color = 0xFF111111;
             paint.setColor(color);
             paint.setStyle(Paint.Style.STROKE);
             setLayerType(LAYER_TYPE_SOFTWARE, null);
