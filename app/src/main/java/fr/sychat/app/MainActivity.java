@@ -1232,11 +1232,11 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(p);
         outer.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
-        back = this::showContacts;
+        back = this::openMyProfile;
         LinearLayout head = row(p);
         TextView backSettings = label(head, "‹", 30, WHITE);
         backSettings.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
-        backSettings.setOnClickListener(v -> showContacts());
+        backSettings.setOnClickListener(v -> openMyProfile());
         label(head, "Paramètres", 25, WHITE).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         option(p, "Boost", this::showBoost);
         section(p, "personnalisation");
@@ -2104,7 +2104,22 @@ public class MainActivity extends Activity {
         return l;
     }
 
+    /** Aperçu noir dans les applis récentes quand un verrou est activé. */
+    private void hidePreview() {
+        boolean locks = prefs.contains("pin") || prefs.getBoolean("bio", false);
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!locks);
+        else if (locks) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void openMyProfile() {
+        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code&id=eq." + me, null)), r -> {
+            if (r.length() > 0) showProfile(r.optJSONObject(0).optString("pseudo"), r.optJSONObject(0).optString("code"));
+        });
+    }
+
     private LinearLayout page() {
+        hidePreview();
         screen++;
         screenPeer = null;
         statusViews.clear();
