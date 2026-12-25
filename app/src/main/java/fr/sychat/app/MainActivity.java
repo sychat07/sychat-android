@@ -770,6 +770,64 @@ public class MainActivity extends Activity {
     }
 
     /** Profil d'une autre personne, ouvert depuis une conversation. */
+    /** Avatar avec une bulle de statut personnalisée, façon Discord. */
+    private FrameLayout avatarStatus(String userId, View face, int sizeDp) {
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.addView(face, new FrameLayout.LayoutParams(-1, -1));
+        TextView bubble = new TextView(this);
+        bubble.setTextSize(9);
+        bubble.setTextColor(0xFFFFFFFF);
+        bubble.setSingleLine(true);
+        bubble.setMaxWidth(dp(118));
+        bubble.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bubble.setPadding(dp(7), dp(3), dp(7), dp(3));
+        bubble.setBackground(round(0xE629292F));
+        bubble.setElevation(dp(5));
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        bp.rightMargin = -dp(28);
+        bp.bottomMargin = -dp(5);
+        wrap.addView(bubble, bp);
+        bubble.setVisibility(View.GONE);
+        run(() -> {
+            JSONArray a = new JSONArray(api("GET", "/rest/v1/profiles?select=status_text&id=eq." + userId, null));
+            return a.length() > 0 && !a.optJSONObject(0).isNull("status_text")
+                    ? a.optJSONObject(0).optString("status_text") : "";
+        }, status -> {
+            String value = String.valueOf(status).trim();
+            if (!value.isEmpty()) {
+                bubble.setText(value);
+                bubble.setVisibility(View.VISIBLE);
+                bubble.setAlpha(0f);
+                bubble.setScaleX(.85f);
+                bubble.setScaleY(.85f);
+                bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start();
+            }
+        });
+        return wrap;
+    }
+
+    /** Petit wrapper de dialogue utilisé dans les écrans Sychat. */
+    private static final class Popup {
+        private final AlertDialog.Builder builder;
+        Popup(Context context) { builder = new AlertDialog.Builder(context); }
+        Popup setTitle(String value) { builder.setTitle(value); return this; }
+        Popup setMessage(String value) { builder.setMessage(value); return this; }
+        Popup setView(View value) { builder.setView(value); return this; }
+        Popup setPositiveButton(String label, android.content.DialogInterface.OnClickListener listener) {
+            builder.setPositiveButton(label, listener); return this;
+        }
+        Popup setNegativeButton(String label, android.content.DialogInterface.OnClickListener listener) {
+            builder.setNegativeButton(label, listener); return this;
+        }
+        Popup setNeutralButton(String label, android.content.DialogInterface.OnClickListener listener) {
+            builder.setNeutralButton(label, listener); return this;
+        }
+        Popup setItems(String[] items, android.content.DialogInterface.OnClickListener listener) {
+            builder.setItems(items, listener); return this;
+        }
+        AlertDialog show() { return builder.show(); }
+    }
+
     private void showUser(String userId, Runnable previous) {
         if (locked) return;
         LinearLayout p = adminPage("Profil", previous);
@@ -796,7 +854,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(96), dp(96));
             size.gravity = Gravity.CENTER_HORIZONTAL;
             size.topMargin = -dp(48);
-            p.addView(big, size);
+            p.addView(avatarStatus(userId, big, 96), size);
             nameLine(p, userId, name, 24, true);
             dot(statusLine(p, userId), big);
             label(p, "ID " + user.optString("code"), 13, ORANGE);
@@ -1120,6 +1178,7 @@ public class MainActivity extends Activity {
 
     private void showGroups() {
         if (locked) return;
+        swipeLeft = null;
         peer = null;
         LinearLayout p = page();
         int id = screen;
@@ -1660,6 +1719,7 @@ public class MainActivity extends Activity {
         int id = screen;
         shown = "";
         back = swipeRight = this::showGroups;
+        swipeLeft = () -> showGroupMembers(group, g, reload, owner);
         LinearLayout head = column();
         p.addView(head, new LinearLayout.LayoutParams(-1, -2));
         v20.info = new JSONObject();
@@ -1681,6 +1741,10 @@ public class MainActivity extends Activity {
             }).show();
         };
         v20.header(head, g.optString("name"), this::showGroups, groupOptions);
+        TextView membersHint = label(head, "Glisse vers la gauche pour voir les membres  ›", 11, MUTED);
+        membersHint.setGravity(Gravity.END);
+        membersHint.setPadding(0, dp(5), dp(8), dp(5));
+        membersHint.setOnClickListener(v -> showGroupMembers(group, g, reload, owner));
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
@@ -1749,6 +1813,123 @@ public class MainActivity extends Activity {
         bar.addView(send, sendLp);
         send.setOnClickListener(v -> sendGroupMessage.run());
         poll.run();
+    }
+
+    /** Panneau des membres du groupe, accessible par un balayage vers la gauche. */
+    private void showGroupMembers(String group, JSONObject g, Runnable reload, boolean owner) {
+        LinearLayout root = column();
+        root.setPadding(dp(18), dp(12), dp(18), dp(18));
+        root.setBackground(round(CARD));
+        TextView title = label(root, "Membres du groupe", 21, WHITE);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        label(root, "Rôles et permissions", 12, MUTED).setPadding(0, dp(4), 0, dp(12));
+        boolean[] canManage = {v20.info.optBoolean("manage")};
+        if (canManage[0]) {
+            TextView create = button(root, "+ Créer un rôle", ORANGE);
+            create.setOnClickListener(v -> {
+                EditText name = new EditText(this);
+                name.setHint("Nom du rôle");
+                name.setSingleLine(true);
+                name.setTextColor(WHITE);
+                name.setHintTextColor(MUTED);
+                name.setBackground(round(DARK));
+                name.setPadding(dp(16), dp(12), dp(16), dp(12));
+                new Popup(this).setTitle("Nouveau rôle").setView(name)
+                    .setPositiveButton("Créer", (d,w) -> {
+                        String value = name.getText().toString().trim();
+                        if (value.isEmpty()) return;
+                        run(() -> rpc("sychat_group_role_create", new JSONObject()
+                            .put("p_group", group).put("p_name", value)),
+                            x -> { toast("Rôle créé"); showGroupMembers(group, g, reload, owner); });
+                    }).setNegativeButton("Annuler", null).show();
+            });
+        }
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = column();
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, dp(390)));
+        Dialog dialog = new Dialog(this);
+        dialog.setContentView(root);
+        Window w = dialog.getWindow();
+        if (w != null) { w.setBackgroundDrawableResource(android.R.color.transparent); w.setLayout(-1, -2); }
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, -2);
+        root.setAlpha(0f);
+        root.setTranslationX(dp(28));
+        root.animate().alpha(1f).translationX(0).setDuration(240).start();
+        run(() -> {
+            JSONArray history = new JSONArray(rpc("group_history", new JSONObject().put("p_id", group)));
+            JSONArray roles = new JSONArray(rpc("sychat_group_roles", new JSONObject().put("p_group", group)));
+            JSONObject members = new JSONObject();
+            members.put(me, myName == null ? "Vous" : myName);
+            for (int i = 0; i < history.length(); i++) {
+                JSONObject msg = history.optJSONObject(i);
+                String uid = msg.optString("sender_id");
+                if (!uid.isEmpty()) members.put(uid, msg.optString("pseudo", "Utilisateur"));
+            }
+            JSONArray serverMembers = v20.info.optJSONArray("members");
+            if (serverMembers != null) for (int i = 0; i < serverMembers.length(); i++) {
+                JSONObject m = serverMembers.optJSONObject(i);
+                if (m != null && !m.optString("id").isEmpty())
+                    members.put(m.optString("id"), m.optString("pseudo", "Utilisateur"));
+            }
+            return new JSONObject().put("members", members).put("roles", roles);
+        }, data -> {
+            list.removeAllViews();
+            JSONObject members = data.optJSONObject("members");
+            JSONArray roles = data.optJSONArray("roles");
+            if (members == null || members.length() == 0) {
+                text(list, "Aucun membre trouvé.", 14, MUTED);
+                return;
+            }
+            java.util.Iterator<String> it = members.keys();
+            while (it.hasNext()) {
+                String uid = it.next();
+                String pseudo = members.optString(uid, "Utilisateur");
+                String assigned = "";
+                for (int i = 0; roles != null && i < roles.length(); i++) {
+                    JSONObject role = roles.optJSONObject(i);
+                    if (uid.equals(role.optString("user_id"))) { assigned = role.optString("role_name"); break; }
+                }
+                LinearLayout item = row(list);
+                TextView av = avatar(pseudo);
+                item.addView(av, new LinearLayout.LayoutParams(dp(40), dp(40)));
+                LinearLayout labels = column();
+                labels.setPadding(dp(12), 0, 0, 0);
+                item.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+                text(labels, pseudo + (uid.equals(me) ? " (toi)" : ""), 15, WHITE);
+                text(labels, assigned.isEmpty() ? "Aucun rôle" : assigned, 12, assigned.isEmpty() ? MUTED : ORANGE);
+                if (canManage[0]) {
+                    TextView edit = label(item, "⋮", 24, WHITE);
+                    edit.setPadding(dp(12), 0, dp(8), 0);
+                    edit.setOnClickListener(v -> {
+                        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+                        java.util.ArrayList<String> ids = new java.util.ArrayList<>();
+                        names.add("Aucun rôle"); ids.add("0");
+                        java.util.HashSet<String> seenRoles = new java.util.HashSet<>();
+                        for (int j = 0; roles != null && j < roles.length(); j++) {
+                            JSONObject role = roles.optJSONObject(j);
+                            String rid = role.optString("role_id");
+                            if (!rid.isEmpty() && seenRoles.add(rid)) {
+                                names.add(role.optString("role_name"));
+                                ids.add(rid);
+                            }
+                        }
+                        if (names.size() == 1) { toast("Crée d'abord un rôle"); return; }
+                        new AlertDialog.Builder(this).setTitle("Attribuer un rôle à " + pseudo)
+                            .setItems(names.toArray(new String[0]), (dlg, which) -> run(() ->
+                                rpc("sychat_group_role_assign", new JSONObject().put("p_group", group)
+                                    .put("p_user", uid).put("p_role", Long.parseLong(ids.get(which)))),
+                                x -> { toast("Rôle attribué"); showGroupMembers(group, g, reload, owner); }))
+                            .show();
+                    });
+                }
+                View divider = new View(this);
+                divider.setBackgroundColor(t(0xFF29292F));
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, dp(1));
+                dl.topMargin = dp(8); dl.bottomMargin = dp(8); list.addView(divider, dl);
+            }
+        });
     }
 
     private void memberMenu(String group, String user, String name, boolean owner) {
@@ -1961,7 +2142,8 @@ public class MainActivity extends Activity {
         head.addView(back);
         TextView face = avatar(friendName);
         photo(face, friendPhoto);
-        head.addView(face);
+        FrameLayout faceWrap = avatarStatus(friend, face, 42);
+        head.addView(faceWrap, new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout who = column();
         who.setPadding(dp(12), 0, 0, 0);
         head.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1972,6 +2154,7 @@ public class MainActivity extends Activity {
         View.OnClickListener openProfile = v -> showUser(friend, () -> showChat(friend, friendName));
         who.setOnClickListener(openProfile);
         face.setOnClickListener(openProfile);
+        faceWrap.setOnClickListener(openProfile);
         IconView more = new IconView(this, "more", WHITE);
         more.setOnClickListener(v -> chatMenu(v, friend));
         head.addView(more, new LinearLayout.LayoutParams(dp(44), dp(44)));
