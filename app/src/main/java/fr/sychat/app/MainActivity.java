@@ -1061,21 +1061,49 @@ public class MainActivity extends Activity {
     }
 
     private void tabs(LinearLayout p, boolean groups) {
+        android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
+        holder.setBackground(round(t(0xFF121214)));
+        holder.setPadding(dp(4), dp(4), dp(4), dp(4));
+        p.addView(holder, new LinearLayout.LayoutParams(-1, dp(48)));
+        // Bulle de verre : teinte translucide, reflet et bord clair.
+        View glass = new View(this);
+        GradientDrawable shine = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {ORANGE | 0xFF000000, (ORANGE & 0x00FFFFFF) | 0xB0000000});
+        shine.setCornerRadius(dp(20));
+        shine.setStroke(dp(1), 0x99FFFFFF);
+        glass.setBackground(shine);
+        holder.addView(glass, new android.widget.FrameLayout.LayoutParams(0, -1));
         LinearLayout bar = new LinearLayout(this);
-        bar.setBackground(round(t(0xFF121214)));
-        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
-        p.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        holder.addView(bar, new android.widget.FrameLayout.LayoutParams(-1, -1));
         String[] names = {"Conversations", "Groupes", "Boost"};
+        int selected = groups ? 1 : 0;
+        TextView[] items = new TextView[3];
         for (int i = 0; i < names.length; i++) {
-            int index = i, selected = groups ? 1 : 0;
+            int index = i;
             TextView t = label(bar, names[i], 14, i == selected ? 0xFF06120D : t(0xFF9A9AA2));
+            items[i] = t;
             bold(t);
-            if (i == selected) t.setBackground(round(ORANGE));
-            t.setLayoutParams(new LinearLayout.LayoutParams(0, dp(40), 1));
+            t.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+            t.setGravity(Gravity.CENTER);
             if (i != selected) t.setOnClickListener(v -> {
-                if (index == 0) showContacts(); else if (index == 1) showGroups(); else showBoost();
+                for (TextView other : items) other.setClickable(false);
+                items[selected].setTextColor(t(0xFF9A9AA2));
+                t.setTextColor(0xFF06120D);
+                // La bulle s'étire en glissant puis reprend sa forme.
+                glass.animate().translationX(index * glass.getWidth()).scaleX(1.18f).scaleY(.88f).setDuration(170)
+                        .withEndAction(() -> glass.animate().scaleX(1).scaleY(1).setDuration(130)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(3f))
+                                .withEndAction(() -> {
+                                    if (index == 0) showContacts(); else if (index == 1) showGroups(); else showBoost();
+                                }).start()).start();
             });
         }
+        holder.post(() -> {
+            android.view.ViewGroup.LayoutParams lp = glass.getLayoutParams();
+            lp.width = bar.getWidth() / 3;
+            glass.setLayoutParams(lp);
+            glass.setTranslationX(selected * lp.width);
+        });
     }
 
     private void showBoost() {
@@ -1315,7 +1343,45 @@ public class MainActivity extends Activity {
             lp.topMargin = first ? dp(12) : dp(1);
             lp.bottomMargin = 0;
             v.setLayoutParams(lp);
+            // Les lignes arrivent l'une après l'autre.
+            v.setAlpha(0);
+            v.setTranslationX(dp(60));
+            v.animate().alpha(1).translationX(0).setStartDelay(i * 30L).setDuration(260).start();
         }
+    }
+
+    /** Fiche du badge en haut de l'écran. */
+    private void badgePopup(JSONObject def, String key) {
+        android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        int color = parseBadgeColor(def.optString("color"), key);
+        LinearLayout box = column();
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(20), dp(20), dp(20), dp(20));
+        GradientDrawable card = round(t(0xFF1B1B1F));
+        card.setStroke(dp(1), color);
+        box.setBackground(card);
+        BadgeGlyph big = new BadgeGlyph(this, key, color);
+        box.addView(big, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        bold(label(box, def.optString("name"), 19, WHITE));
+        if (!def.isNull("description")) label(box, def.optString("description"), 14, MUTED);
+        d.setContentView(box);
+        android.view.Window w = d.getWindow();
+        w.setBackgroundDrawableResource(android.R.color.transparent);
+        d.show();
+        w.setGravity(Gravity.TOP);
+        w.setLayout(getResources().getDisplayMetrics().widthPixels - dp(32), -2);
+        android.view.WindowManager.LayoutParams at = w.getAttributes();
+        at.y = dp(48);
+        w.setAttributes(at);
+        box.setTranslationY(-dp(220));
+        box.setAlpha(0);
+        box.animate().translationY(0).alpha(1).setDuration(300)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.2f)).start();
+        big.setScaleX(.2f);
+        big.setScaleY(.2f);
+        big.animate().scaleX(1).scaleY(1).rotationBy(360).setDuration(500).start();
+        box.setOnClickListener(v -> d.dismiss());
     }
 
     private void showThemeSettings() {
@@ -1364,8 +1430,7 @@ public class MainActivity extends Activity {
         BadgeGlyph glyph = new BadgeGlyph(this, key, parseBadgeColor(def.optString("color"), key));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(28), dp(28));
         size.setMargins(dp(4), dp(2), dp(4), dp(2));
-        String info = def.optString("name") + (def.isNull("description") ? "" : " · " + def.optString("description"));
-        glyph.setOnClickListener(v -> toast(info));
+        glyph.setOnClickListener(v -> badgePopup(def, key));
         strip.addView(glyph, size);
     }
 
@@ -2159,8 +2224,12 @@ public class MainActivity extends Activity {
             p.animate().translationX(0).setDuration(220).start();
             slide = 0;
         } else {
-            p.setAlpha(.4f);
-            p.animate().alpha(1).setDuration(120).start();
+            p.setAlpha(0);
+            p.setTranslationY(dp(28));
+            p.setScaleX(.97f);
+            p.setScaleY(.97f);
+            p.animate().alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(240)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
         }
         return p;
     }
