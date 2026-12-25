@@ -116,7 +116,9 @@ public class MainActivity extends Activity {
         ui_ = getSharedPreferences("ui", MODE_PRIVATE);
         ORANGE = ui_.getInt("accent", 0xFF00E676);
         me = prefs.getString("me", null);
-        LIGHT = ui_.getBoolean("light", false);
+        String mode = ui_.getString("mode", ui_.getBoolean("light", false) ? "light" : "dark");
+        LIGHT = mode.equals("light") || (mode.equals("system") && (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES);
         BG = LIGHT ? 0xFFFFFFFF : 0xFF000000;
         DARK = t(0xFF141414); WHITE = t(0xFFEDEDED); CARD = t(0xFF121214); MUTED = t(0xFF9A9AA2);
         if (LIGHT) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -343,7 +345,7 @@ public class MainActivity extends Activity {
 
     private void chatMenu(View anchor, String friend) {
         int[] ids = {1, 4, 2, 3};
-        new Popup(this).setTitle("Conversation").setItems(new String[] {"Supprimer la conversation", "Supprimer le contact", "Bloquer", "Signaler"}, (menu, which) -> {
+        new V20.Menu(this).setTitle("Conversation").setItems(new String[] {"Supprimer la conversation", "Supprimer le contact", "Bloquer", "Signaler"}, (menu, which) -> {
             int choice = ids[which];
             if (choice == 1) confirm("Supprimer définitivement cette conversation de ton compte ? Elle ne sera plus visible sur tes appareils. L’autre personne conservera sa copie.", () -> {
                 run(() -> {
@@ -463,10 +465,6 @@ public class MainActivity extends Activity {
         TextView profileHeadTitle = label(profileHead, "PROFIL", 12, 0xFF8994A3);
         profileHeadTitle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         profileHeadTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        IconView profileSettings = new IconView(this, "settings", WHITE);
-        profileSettings.setBackground(round(DARK));
-        profileSettings.setOnClickListener(v -> showSettings());
-        profileHead.addView(profileSettings, new LinearLayout.LayoutParams(dp(44), dp(44)));
         ImageView banner = new ImageView(this);
         banner.setScaleType(ImageView.ScaleType.CENTER_CROP);
         banner.setBackground(round(DARK));
@@ -508,8 +506,8 @@ public class MainActivity extends Activity {
         IconView pen = new IconView(this, "edit", WHITE);
         pen.setBackground(round(DARK));
         profileHead.addView(pen, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        pen.setOnClickListener(z -> new Popup(this).setTitle("Modifier")
-            .setItems(new String[] {"Statut", "Bio", "Photo", "Bannière", "Pseudo", "Copier l’ID"}, (dd, which) -> {
+        pen.setOnClickListener(z -> new V20.Menu(this).setTitle("Modifier")
+            .setItems(new String[] {"Statut", "Bio", "Photo", "Bannière", "Pseudo", "Copier l’ID", "Paramètres"}, (dd, which) -> {
                 if (which == 0) editStatus();
                 if (which == 1) {
             EditText input = new EditText(this);
@@ -533,6 +531,7 @@ public class MainActivity extends Activity {
                     run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> showProfile(n, code));
                 }).show();
                 }
+                if (which == 6) showSettings();
                 if (which == 5) {
                     getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
                     toast("ID copié");
@@ -1001,7 +1000,7 @@ public class MainActivity extends Activity {
             if (a.length() == 0) { toast("Personne n’est bloqué"); return; }
             String[] names = new String[a.length()];
             for (int i = 0; i < names.length; i++) names[i] = a.optJSONObject(i).optString("pseudo");
-            new Popup(this).setTitle("Toucher pour débloquer").setItems(names, (d, w) ->
+            new V20.Menu(this).setTitle("Toucher pour débloquer").setItems(names, (d, w) ->
                 run(() -> api("DELETE", "/rest/v1/refused?blocked_id=eq." + a.optJSONObject(w).optString("id"), null),
                     x -> toast(names[w] + " débloqué"))).show();
         });
@@ -1171,7 +1170,7 @@ public class MainActivity extends Activity {
     }
 
     private void showGroupActions() {
-        new Popup(this).setTitle("Actions des groupes")
+        new V20.Menu(this).setTitle("Actions des groupes")
             .setItems(new String[] {"Créer un groupe", "Rejoindre avec un code"}, (d, w) -> {
                 if (w == 0) createGroup(); else joinGroupByCode();
             }).show();
@@ -1188,13 +1187,17 @@ public class MainActivity extends Activity {
         option(p, "Boost", this::showBoost);
         section(p, "personnalisation");
         option(p, "Couleurs", this::showThemeSettings);
-        option(p, LIGHT ? "Thème sombre" : "Thème clair", () -> { ui_.edit().putBoolean("light", !LIGHT).apply(); recreate(); });
+        option(p, "Thème", () -> new V20.Menu(this).setTitle("Thème")
+            .setItems(new String[] {"Sombre", "Clair", "Système"}, (d, w) -> {
+                ui_.edit().putString("mode", new String[] {"dark", "light", "system"}[w]).apply();
+                recreate();
+            }).show());
         option(p, "Notifications", () -> {
             ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
             toast(ui_.getBoolean("notif", true) ? "Notifications activées" : "Notifications désactivées");
             showSettings();
         });
-        option(p, "Icône de l’application", () -> new Popup(this).setTitle("Icône de l’application")
+        option(p, "Icône de l’application", () -> new V20.Menu(this).setTitle("Icône de l’application")
             .setItems(new String[] {"Sombre", "Verte", "Claire"}, (d, w) -> {
                 String[] icons = {"IconDark", "IconGreen", "IconLight"};
                 for (int i = 0; i < 3; i++) getPackageManager().setComponentEnabledSetting(new ComponentName(this, getPackageName() + "." + icons[i]), i == w ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
@@ -1428,6 +1431,12 @@ public class MainActivity extends Activity {
                 case "print": for (int r = 3; r <= 9; r += 3) c.drawArc(12-r,12-r,12+r,12+r,150,240,false,paint); break;
                 case "exit": line(c,10,4,4,4); line(c,4,4,4,20); line(c,4,20,10,20); line(c,9,12,20,12); line(c,16,8,20,12); line(c,20,12,16,16); break;
                 case "update": c.drawArc(5,5,19,19,30,300,false,paint); line(c,19,4,19,9); line(c,19,9,14,9); break;
+                case "trash": line(c,4,7,20,7); line(c,9,4,15,4); line(c,6,7,7,20); line(c,7,20,17,20); line(c,17,20,18,7); line(c,10,11,10,16); line(c,14,11,14,16); break;
+                case "copy": c.drawRoundRect(9,9,20,20,2,2,paint); line(c,5,15,4,4); line(c,4,4,15,5); break;
+                case "image": c.drawRoundRect(4,5,20,19,2,2,paint); c.drawCircle(9,10,1.5f,paint); line(c,6,18,13,12); line(c,13,12,20,18); break;
+                case "sun": c.drawCircle(12,12,4,paint); for (int k = 0; k < 8; k++) { double t = k * Math.PI / 4; line(c,12+7*(float)Math.cos(t),12+7*(float)Math.sin(t),12+10*(float)Math.cos(t),12+10*(float)Math.sin(t)); } break;
+                case "reply": line(c,10,6,4,11); line(c,4,11,10,16); c.drawArc(0,11,20,29,270,90,false,paint); break;
+                case "gear": c.drawCircle(12,12,3,paint); c.drawCircle(12,12,7,paint); for (int k = 0; k < 8; k++) { double t = k * Math.PI / 4; line(c,12+7*(float)Math.cos(t),12+7*(float)Math.sin(t),12+10*(float)Math.cos(t),12+10*(float)Math.sin(t)); } break;
                 default: c.drawCircle(12, 12, 8, paint);
             }
         }
@@ -1471,7 +1480,7 @@ public class MainActivity extends Activity {
             String leave = owner ? "Supprimer le groupe" : "Quitter le groupe";
             String[] choices = manage ? new String[] {"Copier le code " + g.optString("code"), leave, "Booster le groupe", "Personnaliser"}
                     : new String[] {"Copier le code " + g.optString("code"), leave, "Booster le groupe"};
-            new Popup(this).setTitle("Groupe").setItems(choices, (d, w) -> {
+            new V20.Menu(this).setTitle("Groupe").setItems(choices, (d, w) -> {
                 if (w == 0) {
                     getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Code", g.optString("code")));
                     toast("Code copié");
@@ -1523,7 +1532,7 @@ public class MainActivity extends Activity {
                     Runnable member = author.equals(me) && !manage ? null : () -> {
                         if (!manage) { memberMenu(group, author, pseudo, owner); return; }
                         String[] choices = author.equals(me) ? new String[] {"Tag et couleur"} : new String[] {"Tag et couleur", "Modérer"};
-                        new Popup(this).setTitle(pseudo).setItems(choices, (d, w) -> {
+                        new V20.Menu(this).setTitle(pseudo).setItems(choices, (d, w) -> {
                             if (w == 0) v20.tagMenu(group, author, reload);
                             else memberMenu(group, author, pseudo, owner);
                         }).show();
@@ -1555,7 +1564,7 @@ public class MainActivity extends Activity {
 
     private void memberMenu(String group, String user, String name, boolean owner) {
         String[] actions = owner ? new String[] {"Signaler", "Bloquer", "Exclure du groupe"} : new String[] {"Signaler", "Bloquer"};
-        new Popup(this).setTitle(name).setItems(actions, (d, w) -> {
+        new V20.Menu(this).setTitle(name).setItems(actions, (d, w) -> {
             if (w == 0) run(() -> api("POST", "/rest/v1/reports",
                     new JSONObject().put("reported_id", user).put("reason", "Message dans le groupe " + group)), x -> toast("Signalement envoyé"));
             if (w == 1) run(() -> api("POST", "/rest/v1/refused", new JSONObject().put("blocked_id", user)), x -> toast("Bloqué"));
@@ -1575,23 +1584,31 @@ public class MainActivity extends Activity {
         p.addView(t, new LinearLayout.LayoutParams(-1, -2));
     }
 
+    void decorate(TextView view, String label) {
+        String[][] map = {{"Supprimer", "trash"}, {"Quitter", "exit"}, {"Déconnexion", "exit"}, {"Bloqu", "lock"}, {"Signaler", "flag"},
+            {"Copier", "copy"}, {"Modifier", "edit"}, {"Statut", "edit"}, {"Bio", "edit"}, {"Pseudo", "user"}, {"Nom", "edit"},
+            {"Description", "edit"}, {"Photo", "image"}, {"Bannière", "image"}, {"Boost", "bolt"}, {"Couleurs", "palette"},
+            {"Personnaliser", "palette"}, {"Tag", "palette"}, {"Thème", "moon"}, {"Sombre", "moon"}, {"Clair", "sun"},
+            {"Système", "app"}, {"Notif", "bell"}, {"Icône", "app"}, {"Mon profil", "user"}, {"Membre", "user"},
+            {"PIN", "lock"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
+        for (String[] entry : map) {
+            if (!label.startsWith(entry[0])) continue;
+            IconView icon = new IconView(this, entry[1], entry[1].equals("trash") ? 0xFFFF5A5F : ORANGE);
+            icon.layout(0, 0, dp(26), dp(26));
+            Bitmap image = Bitmap.createBitmap(dp(26), dp(26), Bitmap.Config.ARGB_8888);
+            icon.draw(new Canvas(image));
+            view.setCompoundDrawablesWithIntrinsicBounds(new android.graphics.drawable.BitmapDrawable(getResources(), image), null, null, null);
+            view.setCompoundDrawablePadding(dp(12));
+            return;
+        }
+    }
+
     private void option(LinearLayout p, String text, Runnable action) {
         Button b = button(p, text + "     ›", DARK);
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setPadding(dp(18), 0, dp(16), 0);
         b.setTextSize(15);
-        String kind = text.startsWith("Boost") ? "bolt" : text.startsWith("Couleurs") ? "palette" : text.startsWith("Thème") ? "moon"
-            : text.startsWith("Notif") ? "bell" : text.startsWith("Icône") ? "app" : text.startsWith("Mon profil") ? "user"
-            : text.startsWith("Bloqués") ? "flag" : text.startsWith("PIN") ? "lock" : text.startsWith("Empreinte") ? "print"
-            : text.startsWith("Déconnexion") ? "exit" : text.startsWith("Mise") ? "update" : null;
-        if (kind != null) {
-            IconView icon = new IconView(this, kind, ORANGE);
-            icon.layout(0, 0, dp(30), dp(30));
-            Bitmap image = Bitmap.createBitmap(dp(30), dp(30), Bitmap.Config.ARGB_8888);
-            icon.draw(new Canvas(image));
-            b.setCompoundDrawablesWithIntrinsicBounds(new android.graphics.drawable.BitmapDrawable(getResources(), image), null, null, null);
-            b.setCompoundDrawablePadding(dp(12));
-        }
+        decorate(b, text);
         b.setOnClickListener(v -> action.run());
     }
 

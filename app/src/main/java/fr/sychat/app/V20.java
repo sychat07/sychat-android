@@ -283,7 +283,50 @@ final class V20 {
     private void action(LinearLayout sheet, Dialog d, String label, Runnable run) {
         TextView t = a.text(sheet, label, 16, MainActivity.t(0xFFEDEDED));
         t.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
+        a.decorate(t, label);
         t.setOnClickListener(v -> { d.dismiss(); run.run(); });
+    }
+
+    /** Menu en bas d'écran avec une icône par ligne. */
+    static final class Menu {
+        private final MainActivity a;
+        private final Dialog d;
+        private final LinearLayout sheet;
+        Menu(MainActivity a) {
+            this.a = a;
+            d = new Dialog(a);
+            d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            sheet = a.column();
+            sheet.setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14));
+            sheet.setBackground(a.round(MainActivity.t(0xFF1B1B1F)));
+        }
+        Menu setTitle(String title) {
+            a.text(sheet, title, 13, MainActivity.t(0xFF9A9AA2));
+            return this;
+        }
+        Menu setItems(String[] items, android.content.DialogInterface.OnClickListener pick) {
+            for (int i = 0; i < items.length; i++) {
+                final int index = i;
+                TextView t = a.text(sheet, items[i], 16, MainActivity.t(0xFFEDEDED));
+                t.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
+                a.decorate(t, items[i]);
+                t.setOnClickListener(v -> { d.dismiss(); pick.onClick(d, index); });
+            }
+            return this;
+        }
+        /** Toucher à côté ferme le menu : pas besoin de bouton. */
+        Menu setNegativeButton(String label, android.content.DialogInterface.OnClickListener l) { return this; }
+        Menu setPositiveButton(String label, android.content.DialogInterface.OnClickListener l) { return this; }
+        void show() {
+            android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+            scroll.addView(sheet);
+            d.setContentView(scroll);
+            Window w = d.getWindow();
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            d.show();
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(-1, -2);
+        }
     }
 
     private void delete(String key, String content, boolean own) {
@@ -566,7 +609,7 @@ final class V20 {
 
     void groupMenu(String group, Runnable done) {
         String[] items = {"Nom", "Description", "Photo", "Bannière (10 Boosts)", "Tag du groupe"};
-        new Popup(a).setTitle("Personnaliser le groupe").setItems(items, (d, w) -> {
+        new Menu(a).setTitle("Personnaliser le groupe").setItems(items, (d, w) -> {
             if (w == 0) ask("Nom", "30 caractères max", v -> { if (!v.isEmpty()) change("sychat_set_style", json("p_group", group, "p_name", v), done); });
             if (w == 1) ask("Description", "200 caractères max", v -> change("sychat_set_style", json("p_group", group, "p_description", v), done));
             if (w == 2 || w == 3) {
@@ -770,7 +813,7 @@ final class V20 {
 
     void adminUser(String user) {
         String[] items = {"Voir l’abonnement", "Activer ou prolonger (mois)", "Arrêter l’abonnement", "Ajouter ou retirer des Boosts"};
-        new Popup(a).setTitle("Boosts").setItems(items, (d, w) -> {
+        new Menu(a).setTitle("Boosts").setItems(items, (d, w) -> {
             if (w == 0) a.run(() -> new JSONObject(a.rpc("sychat_boost_status", json("p_user", user))), s ->
                     a.toast("Boosts : " + s.optInt("balance") + (s.isNull("expires") ? " (pas d’abonnement)" : " (jusqu’au " + s.optString("expires") + ")")));
             if (w == 1) ask("Durée en mois", "1", v -> {
