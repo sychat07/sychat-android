@@ -191,13 +191,7 @@ public class MainActivity extends Activity {
         button(p, "J’ai déjà un compte", BG).setOnClickListener(v -> showLogin());
     }
 
-    private void showContacts() {
-        if (locked) return;
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
-        peer = null;
-        LinearLayout p = page();
-        int id = screen;
-
+    private void header(LinearLayout p, int id) {
         // Header inspiré d'une messagerie minimaliste : profil, marque, recherche.
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -209,6 +203,7 @@ public class MainActivity extends Activity {
         myAvatar.setOnClickListener(v -> run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code&id=eq." + me, null)), a -> {
             if (a.length() > 0) showProfile(a.optJSONObject(0).optString("pseudo"), a.optJSONObject(0).optString("code"));
         }));
+        myAvatar.setForeground(onlineDot());
         head.addView(myAvatar);
         run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,avatar&id=eq." + me, null)), a -> {
             JSONObject o = a.optJSONObject(0);
@@ -229,6 +224,16 @@ public class MainActivity extends Activity {
         IconView search = new IconView(this, "search", WHITE);
         search.setOnClickListener(v -> addFriend());
         head.addView(search, new LinearLayout.LayoutParams(dp(44), dp(44)));
+    }
+
+    private void showContacts() {
+        if (locked) return;
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
+        peer = null;
+        LinearLayout p = page();
+        int id = screen;
+
+        header(p, id);
 
         tabs(p, false);
 
@@ -311,7 +316,9 @@ public class MainActivity extends Activity {
                 LinearLayout texts = column();
                 texts.setPadding(dp(14), 0, 0, 0);
                 nameLine(texts, friend, name, 16, false);
-                statusLine(texts, friend).setGravity(Gravity.START);
+                TextView state = statusLine(texts, friend);
+                state.setGravity(Gravity.START);
+                dot(state, face);
                 item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
                 IconView more = new IconView(this, "more", 0xFF9A9A9A);
                 item.addView(more, new LinearLayout.LayoutParams(dp(34), dp(44)));
@@ -653,11 +660,38 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private final java.util.HashMap<TextView, View> statusFaces = new java.util.HashMap<>();
+
+    private void dot(TextView status, View face) {
+        statusFaces.put(status, face);
+        paintStatus(status);
+    }
+
+    /** Petit point vert en bas à droite de la photo. */
+    private android.graphics.drawable.Drawable onlineDot() {
+        return new android.graphics.drawable.Drawable() {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(Canvas c) {
+                android.graphics.Rect b = getBounds();
+                float r = b.width() * .13f, x = b.right - r * 1.3f, y = b.bottom - r * 1.3f;
+                paint.setColor(BG);
+                c.drawCircle(x, y, r * 1.35f, paint);
+                paint.setColor(0xFF3DDC84);
+                c.drawCircle(x, y, r, paint);
+            }
+            @Override public void setAlpha(int alpha) { }
+            @Override public void setColorFilter(android.graphics.ColorFilter filter) { }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
+    }
+
     private void paintStatus(TextView t) {
         if (online == null) return;
         boolean here = online.contains(statusViews.get(t));
         t.setText(here ? "En ligne" : "Hors ligne");
         t.setTextColor(here ? 0xFF3DDC84 : 0xFF8A8A8A);
+        View face = statusFaces.get(t);
+        if (face != null) face.setForeground(here ? onlineDot() : null);
     }
 
     /** Pseudo suivi des badges de la personne. */
@@ -744,7 +778,7 @@ public class MainActivity extends Activity {
             size.topMargin = -dp(48);
             p.addView(big, size);
             nameLine(p, userId, name, 24, true);
-            statusLine(p, userId);
+            dot(statusLine(p, userId), big);
             label(p, "ID " + user.optString("code"), 13, ORANGE);
             String bio = user.isNull("bio") ? "" : user.optString("bio");
             TextView mood = label(p, "", 15, ORANGE);
@@ -1042,10 +1076,7 @@ public class MainActivity extends Activity {
         LinearLayout p = page();
         int id = screen;
         back = this::showContacts;
-        TextView brand = label(p, "SYCHAT", 25, WHITE);
-        brand.setLetterSpacing(.08f);
-        bold(brand);
-        brand.setPadding(0, dp(6), 0, dp(20));
+        header(p, id);
         tabs(p, true);
         LinearLayout list = column();
         ScrollView scroll = new ScrollView(this);
@@ -1776,7 +1807,9 @@ public class MainActivity extends Activity {
         who.setPadding(dp(12), 0, 0, 0);
         head.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
         nameLine(who, friend, friendName, 19, false);
-        statusLine(who, friend).setGravity(Gravity.START);
+        TextView state = statusLine(who, friend);
+        state.setGravity(Gravity.START);
+        dot(state, face);
         View.OnClickListener openProfile = v -> showUser(friend, () -> showChat(friend, friendName));
         who.setOnClickListener(openProfile);
         face.setOnClickListener(openProfile);
