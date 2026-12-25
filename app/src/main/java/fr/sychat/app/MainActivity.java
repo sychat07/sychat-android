@@ -1718,12 +1718,12 @@ public class MainActivity extends Activity {
         screenPeer = group;
         int id = screen;
         shown = "";
+        Runnable reload = () -> { if (id == screen) { shown = ""; ui.removeCallbacks(poll); poll.run(); } };
         back = swipeRight = this::showGroups;
         swipeLeft = () -> showGroupMembers(group, g, reload, owner);
         LinearLayout head = column();
         p.addView(head, new LinearLayout.LayoutParams(-1, -2));
         v20.info = new JSONObject();
-        Runnable reload = () -> { if (id == screen) { shown = ""; ui.removeCallbacks(poll); poll.run(); } };
         Consumer<View> groupOptions = anchor -> {
             boolean manage = v20.info.optBoolean("manage");
             String leave = owner ? "Supprimer le groupe" : "Quitter le groupe";
