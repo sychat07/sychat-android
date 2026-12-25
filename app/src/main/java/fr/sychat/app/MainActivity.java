@@ -192,6 +192,7 @@ public class MainActivity extends Activity {
     }
 
     private void header(LinearLayout p, int id) {
+        publishKey();
         // Header inspiré d'une messagerie minimaliste : profil, marque, recherche.
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -2050,7 +2051,20 @@ public class MainActivity extends Activity {
     }
 
     String api(String method, String path, JSONObject body) throws Exception {
+        return Crypto.request(this, me, method, path, body);
+    }
+
+    String api0(String method, String path, JSONObject body) throws Exception {
         return call(method, path, body, null);
+    }
+
+    void saveKey(JSONObject key) throws Exception { apiUpsert("/rest/v1/sychat_keys", key); }
+
+    void note(String text) { ui.post(() -> toast(text)); }
+
+    private void publishKey() {
+        String user = me;
+        new Thread(() -> { try { Crypto.publish(this, user); } catch (Exception ignored) { } }).start();
     }
 
     private String apiUpsert(String path, JSONObject body) throws Exception {

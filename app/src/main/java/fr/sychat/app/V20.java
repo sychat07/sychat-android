@@ -460,16 +460,48 @@ final class V20 {
                 ImageView image = new ImageView(a);
                 image.setImageBitmap(BitmapFactory.decodeFile(f.getPath()));
                 image.setOnClickListener(v -> d.dismiss());
-                d.setContentView(image);
+                d.setContentView(withSave(d, image, f, false));
             } else {
                 VideoView video = new VideoView(a);
                 video.setVideoPath(f.getPath());
                 video.setMediaController(new MediaController(a));
-                d.setContentView(video);
+                d.setContentView(withSave(d, video, f, true));
                 video.start();
             }
             d.show();
         });
+    }
+
+    private android.view.View withSave(Dialog d, android.view.View media, File source, boolean video) {
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(a);
+        frame.addView(media, new android.widget.FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        TextView save = new TextView(a);
+        save.setText("Enregistrer");
+        save.setTextColor(0xFFFFFFFF);
+        save.setBackground(a.round(0xCC222226));
+        save.setPadding(a.dp(18), a.dp(12), a.dp(18), a.dp(12));
+        save.setOnClickListener(x -> toGallery(source, video));
+        android.widget.FrameLayout.LayoutParams place = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        place.setMargins(a.dp(16), a.dp(40), a.dp(16), 0);
+        frame.addView(save, place);
+        return frame;
+    }
+
+    private void toGallery(File source, boolean video) {
+        if (android.os.Build.VERSION.SDK_INT < 29) { a.toast("Enregistrement possible à partir d’Android 10"); return; }
+        a.run(() -> {
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put("_display_name", "sychat_" + System.currentTimeMillis() + (video ? ".mp4" : ".jpg"));
+            values.put("mime_type", video ? "video/mp4" : "image/jpeg");
+            values.put("relative_path", (video ? "Movies" : "Pictures") + "/SyChat");
+            Uri target = a.getContentResolver().insert(video ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            try (InputStream in = new java.io.FileInputStream(source); OutputStream out = a.getContentResolver().openOutputStream(target)) {
+                byte[] buffer = new byte[65536];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+            }
+            return target;
+        }, x -> a.toast("Enregistré dans la galerie"));
     }
 
     private byte[] jpeg(Uri uri, int max) throws Exception {
