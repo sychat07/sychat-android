@@ -520,7 +520,7 @@ public class MainActivity extends Activity {
                 for (int di = 0; defs != null && di < defs.length(); di++) {
                     JSONObject def = defs.optJSONObject(di);
                     if (!key.equals(def.optString("badge_key"))) continue;
-                    badgeCard(badgeRow, def.optString("name"), def.optString("description"), def.optString("color"), key);
+                    miniBadge(badgeRow, def, key);
                 }
             }
         });
@@ -813,7 +813,7 @@ public class MainActivity extends Activity {
                 for (int j = 0; j < defs.length(); j++) {
                     JSONObject d = defs.optJSONObject(j);
                     if (key.equals(d.optString("badge_key")))
-                        badgeCard(p, d.optString("name"), d.optString("description"), d.optString("color"), key);
+                        miniBadge(p, d, key);
                 }
             }
         });
@@ -1339,6 +1339,29 @@ public class MainActivity extends Activity {
             cell.setOnClickListener(v -> { ORANGE = c; ui_.edit().putInt("accent", c).apply(); showThemeSettings(); });
             line.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
         }
+    }
+
+    /** Petits badges côte à côte, comme sur Discord : toucher pour voir le nom. */
+    private void miniBadge(LinearLayout parent, JSONObject def, String key) {
+        LinearLayout strip = parent.findViewWithTag("badges");
+        if (strip == null) {
+            strip = new LinearLayout(this);
+            strip.setTag("badges");
+            strip.setBackground(round(DARK));
+            strip.setPadding(dp(10), dp(6), dp(10), dp(6));
+            android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
+            scroll.addView(strip);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            lp.topMargin = dp(8);
+            parent.addView(scroll, lp);
+        }
+        BadgeGlyph glyph = new BadgeGlyph(this, key, parseBadgeColor(def.optString("color"), key));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(28), dp(28));
+        size.setMargins(dp(4), dp(2), dp(4), dp(2));
+        String info = def.optString("name") + (def.isNull("description") ? "" : " · " + def.optString("description"));
+        glyph.setOnClickListener(v -> toast(info));
+        strip.addView(glyph, size);
     }
 
     /** Une ligne par badge. Retourne la ligne pour pouvoir y ajouter un bouton. */

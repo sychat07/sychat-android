@@ -670,77 +670,128 @@ final class V20 {
     private void stylePicker(String title, int max, Style done) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(a.dp(8), 0, a.dp(8), 0);
         EditText name = new EditText(a);
         name.setHint("Nom (vide = retirer)");
         name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(max)});
         box.addView(name);
-        Integer[] pick = {PRESETS[2], null};
+        int[] pick = {PRESETS[2], PRESETS[3]};
+        boolean[] gradient = {false};
+        LinearLayout cards = new LinearLayout(a);
+        TextView[] styles = new TextView[2];
+        TextView[] colors = new TextView[2];
+        Runnable paint = () -> {
+            for (int n = 0; n < 2; n++) {
+                styles[n].setBackground(frame(MainActivity.t(0xFF121214), gradient[0] == (n == 1) ? 0xFF5865F2 : 0));
+                styles[n].getPaint().setShader(n == 1 ? new LinearGradient(0, 0, a.dp(90), 0, pick[0], pick[1], Shader.TileMode.MIRROR) : null);
+                styles[n].setTextColor(pick[0]);
+                styles[n].invalidate();
+                colors[n].setText((n == 0 ? "Couleur   " : "Seconde couleur   ") + hex(pick[n]));
+                colors[n].setBackground(frame(MainActivity.t(0xFF121214), pick[n]));
+            }
+            colors[1].setVisibility(gradient[0] ? android.view.View.VISIBLE : android.view.View.GONE);
+        };
         for (int n = 0; n < 2; n++) {
             final int slot = n;
-            TextView head = new TextView(a);
-            head.setText(n == 0 ? "Couleur" : "Dégradé (3 Boosts)");
-            head.setTextColor(n == 0 ? PRESETS[2] : MainActivity.t(0xFF9A9AA2));
-            head.setPadding(0, a.dp(12), 0, a.dp(6));
-            box.addView(head);
-            android.widget.GridLayout grid = new android.widget.GridLayout(a);
-            grid.setColumnCount(6);
-            for (int color : PRESETS) swatch(grid, "", color, x -> { pick[slot] = color; head.setTextColor(color); });
-            swatch(grid, "✎", 0xFF333333, x -> brush(color -> { pick[slot] = color; head.setTextColor(color); }));
-            box.addView(grid);
+            styles[n] = tile(n == 0 ? "Pseudo\nSolide" : "Pseudo\nDégradé", 80);
+            styles[n].setOnClickListener(x -> { gradient[0] = slot == 1; paint.run(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, a.dp(80), 1);
+            lp.setMargins(a.dp(4), a.dp(10), a.dp(4), a.dp(4));
+            cards.addView(styles[n], lp);
         }
+        box.addView(cards);
+        for (int n = 0; n < 2; n++) {
+            final int slot = n;
+            colors[n] = tile("", 48);
+            colors[n].setOnClickListener(x -> brush(pick[slot], color -> { pick[slot] = color; paint.run(); }));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(48));
+            lp.topMargin = a.dp(8);
+            box.addView(colors[n], lp);
+        }
+        paint.run();
         new Popup(a).setTitle(title).setView(box).setNegativeButton("Annuler", null)
                 .setPositiveButton("OK", (d, w) -> done.save(name.getText().toString().trim(), hex(pick[0]),
-                        pick[1] == null ? JSONObject.NULL : hex(pick[1]))).show();
+                        gradient[0] ? hex(pick[1]) : JSONObject.NULL)).show();
+    }
+
+    private TextView tile(String label, int height) {
+        TextView t = new TextView(a);
+        t.setText(label);
+        t.setTextColor(MainActivity.t(0xFFEDEDED));
+        t.setGravity(android.view.Gravity.CENTER);
+        return t;
+    }
+
+    private android.graphics.drawable.GradientDrawable frame(int fill, int border) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(a.dp(12));
+        if (border != 0) g.setStroke(a.dp(2), border);
+        return g;
     }
 
     private static String hex(int c) { return String.format("#%06X", c & 0xFFFFFF); }
 
-    private void swatch(android.widget.GridLayout grid, String label, int color, android.view.View.OnClickListener tap) {
-        TextView dot = new TextView(a);
-        dot.setText(label);
-        dot.setGravity(android.view.Gravity.CENTER);
-        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
-        shape.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        shape.setColor(color);
-        dot.setBackground(shape);
-        dot.setOnClickListener(tap);
-        android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
-        lp.width = lp.height = a.dp(36);
-        lp.setMargins(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
-        grid.addView(dot, lp);
-    }
-
-    /** Palette libre : teinte en largeur, clarté en hauteur. */
-    private void brush(java.util.function.IntConsumer done) {
-        int[] chosen = {PRESETS[2]};
-        TextView preview = new TextView(a);
-        preview.setText("Touche la palette");
-        android.view.View pad = new android.view.View(a) {
+    /** Choix libre comme sur Discord : carré, barre des teintes et code. */
+    private void brush(int start, java.util.function.IntConsumer done) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(start, hsv);
+        EditText code = new EditText(a);
+        code.setText(hex(start));
+        code.setSingleLine();
+        android.view.View square = new android.view.View(a) {
+            private final android.graphics.Paint paint = new android.graphics.Paint(1);
             @Override protected void onDraw(android.graphics.Canvas c) {
-                android.graphics.Paint paint = new android.graphics.Paint();
-                for (int x = 0; x < 36; x++) for (int y = 0; y < 12; y++) {
-                    paint.setColor(shade(x / 36f, y / 12f));
-                    c.drawRect(x * getWidth() / 36f, y * getHeight() / 12f, (x + 1) * getWidth() / 36f, (y + 1) * getHeight() / 12f, paint);
-                }
+                float w = getWidth(), h = getHeight();
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setShader(new LinearGradient(0, 0, w, 0, Color.WHITE, Color.HSVToColor(new float[] {hsv[0], 1, 1}), Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, paint);
+                paint.setShader(new LinearGradient(0, 0, 0, h, 0, Color.BLACK, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, w, h, paint);
+                paint.setShader(null);
+                paint.setStyle(android.graphics.Paint.Style.STROKE);
+                paint.setStrokeWidth(a.dp(3));
+                paint.setColor(Color.WHITE);
+                c.drawCircle(hsv[1] * w, (1 - hsv[2]) * h, a.dp(9), paint);
             }
         };
-        pad.setOnTouchListener((view, e) -> {
+        android.view.View bar = new android.view.View(a) {
+            private final android.graphics.Paint paint = new android.graphics.Paint(1);
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                int[] rainbow = new int[7];
+                for (int i = 0; i < 7; i++) rainbow[i] = Color.HSVToColor(new float[] {i * 60 % 360, 1, 1});
+                paint.setShader(new LinearGradient(0, 0, getWidth(), 0, rainbow, null, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, getWidth(), getHeight(), paint);
+                paint.setShader(null);
+                paint.setColor(Color.WHITE);
+                float x = hsv[0] / 360 * getWidth();
+                c.drawRect(x - a.dp(3), 0, x + a.dp(3), getHeight(), paint);
+            }
+        };
+        android.view.View.OnTouchListener touch = (view, e) -> {
             view.getParent().requestDisallowInterceptTouchEvent(true);
-            chosen[0] = shade(Math.max(0, Math.min(.999f, e.getX() / view.getWidth())), Math.max(0, Math.min(.999f, e.getY() / view.getHeight())));
-            preview.setTextColor(chosen[0]);
-            preview.setText(hex(chosen[0]));
+            float x = Math.max(0, Math.min(1, e.getX() / view.getWidth())), y = Math.max(0, Math.min(1, e.getY() / view.getHeight()));
+            if (view == bar) hsv[0] = Math.min(359.9f, x * 360);
+            else { hsv[1] = x; hsv[2] = 1 - y; }
+            code.setText(hex(Color.HSVToColor(hsv)));
+            square.invalidate();
+            bar.invalidate();
             return true;
-        });
+        };
+        square.setOnTouchListener(touch);
+        bar.setOnTouchListener(touch);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(pad, new LinearLayout.LayoutParams(-1, a.dp(180)));
-        box.addView(preview);
-        new Popup(a).setTitle("Pinceau").setView(box).setNegativeButton("Annuler", null)
-                .setPositiveButton("OK", (d, w) -> done.accept(chosen[0])).show();
-    }
-
-    private static int shade(float x, float y) {
-        return Color.HSVToColor(new float[] {x * 360, Math.min(1, y * 2), Math.min(1, 2 - y * 2)});
+        box.addView(code);
+        box.addView(square, new LinearLayout.LayoutParams(-1, a.dp(220)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, a.dp(36));
+        lp.topMargin = a.dp(12);
+        box.addView(bar, lp);
+        new Popup(a).setTitle("Choisir une couleur").setView(box).setNegativeButton("Annuler", null)
+                .setPositiveButton("Sélectionner", (d, w) -> {
+                    String typed = code.getText().toString().trim();
+                    done.accept(typed.matches("#[0-9A-Fa-f]{6}") ? Color.parseColor(typed) : Color.HSVToColor(hsv));
+                }).show();
     }
 
     // ---------- Boosts ----------
