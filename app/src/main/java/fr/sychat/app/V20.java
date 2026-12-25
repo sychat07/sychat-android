@@ -576,14 +576,8 @@ final class V20 {
                 a.picking = true;
                 a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 4);
             }
-            if (w == 4) ask("Tag du groupe", "Ex : DEV #FF0000 (#0000FF)", t -> {
-                java.util.regex.Matcher x = java.util.regex.Pattern
-                        .compile("(.{1,6}?)\\s+(#[0-9A-Fa-f]{6})(?:\\s+(#[0-9A-Fa-f]{6}))?").matcher(t);
-                if (t.isEmpty()) change("sychat_set_group_tag", json("p_group", group, "p_tag", "", "p_color1", "#FFFFFF", "p_color2", JSONObject.NULL), done);
-                else if (x.matches()) change("sychat_set_group_tag", json("p_group", group, "p_tag", x.group(1), "p_color1", x.group(2),
-                        "p_color2", x.group(3) == null ? JSONObject.NULL : x.group(3)), done);
-                else a.toast("Format : TAG #RRGGBB, puis #RRGGBB pour un dégradé");
-            });
+            if (w == 4) stylePicker("Tag du groupe", 6, (tag, c1, c2) -> change("sychat_set_group_tag",
+                    json("p_group", group, "p_tag", tag, "p_color1", c1, "p_color2", c2), done));
         }).show();
     }
 
@@ -609,14 +603,89 @@ final class V20 {
     }
 
     void tagMenu(String group, String user, Runnable done) {
-        ask("Tag et couleur", "Ex : VIP #FF0000 (#0000FF)", v -> {
-            if (v.isEmpty()) { change("sychat_set_tag", json("p_group", group, "p_user", user, "p_tag", "", "p_color1", "#FFFFFF", "p_color2", JSONObject.NULL), done); return; }
-            java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile("(.{1,16}?)\\s+(#[0-9A-Fa-f]{6})(?:\\s+(#[0-9A-Fa-f]{6}))?").matcher(v);
-            if (!m.matches()) { a.toast("Format : Tag #RRGGBB, puis #RRGGBB pour un dégradé"); return; }
-            change("sychat_set_tag", json("p_group", group, "p_user", user, "p_tag", m.group(1), "p_color1", m.group(2),
-                    "p_color2", m.group(3) == null ? JSONObject.NULL : m.group(3)), done);
+        stylePicker("Rôle", 16, (tag, c1, c2) -> change("sychat_set_tag", json("p_group", group, "p_user", user,
+                "p_tag", tag, "p_color1", c1, "p_color2", c2), done));
+    }
+
+    interface Style { void save(String tag, String c1, Object c2); }
+
+    private static final int[] PRESETS = {0xFF1ABC9C, 0xFF2ECC71, 0xFF3498DB, 0xFF9B59B6, 0xFFE91E63,
+            0xFFF1C40F, 0xFFE67E22, 0xFFE74C3C, 0xFF95A5A6, 0xFFFFFFFF};
+
+    private void stylePicker(String title, int max, Style done) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        EditText name = new EditText(a);
+        name.setHint("Nom (vide = retirer)");
+        name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(max)});
+        box.addView(name);
+        Integer[] pick = {PRESETS[2], null};
+        for (int n = 0; n < 2; n++) {
+            final int slot = n;
+            TextView head = new TextView(a);
+            head.setText(n == 0 ? "Couleur" : "Dégradé (3 Boosts)");
+            head.setTextColor(n == 0 ? PRESETS[2] : MainActivity.t(0xFF9A9AA2));
+            head.setPadding(0, a.dp(12), 0, a.dp(6));
+            box.addView(head);
+            android.widget.GridLayout grid = new android.widget.GridLayout(a);
+            grid.setColumnCount(6);
+            for (int color : PRESETS) swatch(grid, "", color, x -> { pick[slot] = color; head.setTextColor(color); });
+            swatch(grid, "✎", 0xFF333333, x -> brush(color -> { pick[slot] = color; head.setTextColor(color); }));
+            box.addView(grid);
+        }
+        new Popup(a).setTitle(title).setView(box).setNegativeButton("Annuler", null)
+                .setPositiveButton("OK", (d, w) -> done.save(name.getText().toString().trim(), hex(pick[0]),
+                        pick[1] == null ? JSONObject.NULL : hex(pick[1]))).show();
+    }
+
+    private static String hex(int c) { return String.format("#%06X", c & 0xFFFFFF); }
+
+    private void swatch(android.widget.GridLayout grid, String label, int color, android.view.View.OnClickListener tap) {
+        TextView dot = new TextView(a);
+        dot.setText(label);
+        dot.setGravity(android.view.Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+        shape.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        shape.setColor(color);
+        dot.setBackground(shape);
+        dot.setOnClickListener(tap);
+        android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
+        lp.width = lp.height = a.dp(36);
+        lp.setMargins(a.dp(4), a.dp(4), a.dp(4), a.dp(4));
+        grid.addView(dot, lp);
+    }
+
+    /** Palette libre : teinte en largeur, clarté en hauteur. */
+    private void brush(java.util.function.IntConsumer done) {
+        int[] chosen = {PRESETS[2]};
+        TextView preview = new TextView(a);
+        preview.setText("Touche la palette");
+        android.view.View pad = new android.view.View(a) {
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                android.graphics.Paint paint = new android.graphics.Paint();
+                for (int x = 0; x < 36; x++) for (int y = 0; y < 12; y++) {
+                    paint.setColor(shade(x / 36f, y / 12f));
+                    c.drawRect(x * getWidth() / 36f, y * getHeight() / 12f, (x + 1) * getWidth() / 36f, (y + 1) * getHeight() / 12f, paint);
+                }
+            }
+        };
+        pad.setOnTouchListener((view, e) -> {
+            view.getParent().requestDisallowInterceptTouchEvent(true);
+            chosen[0] = shade(Math.max(0, Math.min(.999f, e.getX() / view.getWidth())), Math.max(0, Math.min(.999f, e.getY() / view.getHeight())));
+            preview.setTextColor(chosen[0]);
+            preview.setText(hex(chosen[0]));
+            return true;
         });
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(pad, new LinearLayout.LayoutParams(-1, a.dp(180)));
+        box.addView(preview);
+        new Popup(a).setTitle("Pinceau").setView(box).setNegativeButton("Annuler", null)
+                .setPositiveButton("OK", (d, w) -> done.accept(chosen[0])).show();
+    }
+
+    private static int shade(float x, float y) {
+        return Color.HSVToColor(new float[] {x * 360, Math.min(1, y * 2), Math.min(1, 2 - y * 2)});
     }
 
     // ---------- Boosts ----------

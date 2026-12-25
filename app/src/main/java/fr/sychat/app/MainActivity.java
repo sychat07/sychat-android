@@ -505,16 +505,13 @@ public class MainActivity extends Activity {
                 }
             }
         });
-        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=avatar,banner,bio&id=eq." + me, null)), a -> {
-            JSONObject o = a.optJSONObject(0);
-            if (id != screen || o == null) return;
-            photo(big, o.optString("avatar"));
-            Bitmap b = bitmap(o.optString("banner"));
-            if (b != null) banner.setImageBitmap(b);
-            bioView.setText(o.isNull("bio") ? "" : o.optString("bio"));
-        });
-        section(p, "profil");
-        option(p, "Modifier ma bio", () -> {
+        IconView pen = new IconView(this, "edit", WHITE);
+        pen.setBackground(round(DARK));
+        profileHead.addView(pen, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        pen.setOnClickListener(z -> new Popup(this).setTitle("Modifier")
+            .setItems(new String[] {"Statut", "Bio", "Photo", "Bannière", "Pseudo", "Copier l’ID"}, (dd, which) -> {
+                if (which == 0) editStatus();
+                if (which == 1) {
             EditText input = new EditText(this);
             input.setText(bioView.getText());
             input.setHint("Parle un peu de toi (160 caractères)");
@@ -523,10 +520,10 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Enregistrer", (d, w) -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
                         new JSONObject().put("bio", input.getText().toString().trim())),
                     x -> { toast("Bio enregistrée"); showProfile(name, code); })).show();
-        });
-        option(p, "Changer la photo", () -> pick(false));
-        option(p, "Changer la bannière", () -> pick(true));
-        option(p, "Changer le pseudo", () -> {
+                }
+                if (which == 2) pick(false);
+                if (which == 3) pick(true);
+                if (which == 4) {
             EditText input = new EditText(this);
             input.setText(name);
             new Popup(this).setTitle("Pseudo").setView(input).setNegativeButton("Annuler", null)
@@ -535,38 +532,20 @@ public class MainActivity extends Activity {
                     if (n.length() < 3 || n.length() > 20) { toast("Pseudo : 3 à 20 caractères"); return; }
                     run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> showProfile(n, code));
                 }).show();
-        });
-        option(p, "Copier mon ID", () -> {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
-            toast("ID copié");
-        });
-        section(p, "apparence");
-        option(p, "Thème et couleurs", this::showThemeSettings);
-        option(p, "Icône de l’application", () -> new Popup(this).setTitle("Icône")
-            .setItems(new String[] {"Sombre", "Verte", "Claire"}, (d, w) -> {
-                String[] icons = {"IconDark", "IconGreen", "IconLight"};
-                for (int pass = 0; pass < 2; pass++)
-                    for (int i = 0; i < 3; i++)
-                        if ((i == w) == (pass == 0)) getPackageManager().setComponentEnabledSetting(
-                                new ComponentName(this, getPackageName() + "." + icons[i]),
-                                i == w ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                                PackageManager.DONT_KILL_APP);
-                toast("L’icône change dans quelques secondes");
+                }
+                if (which == 5) {
+                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
+                    toast("ID copié");
+                }
             }).show());
-        section(p, "confidentialité");
-        option(p, prefs.contains("pin") ? "Désactiver le verrou" : "Activer le verrou (PIN)", () -> {
-            if (prefs.contains("pin")) { prefs.edit().remove("pin").apply(); showProfile(name, code); return; }
-            EditText input = new EditText(this);
-            input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-            new Popup(this).setTitle("PIN (4 à 8 chiffres)").setView(input).setNegativeButton("Annuler", null)
-                .setPositiveButton("OK", (d, w) -> {
-                    String n = input.getText().toString();
-                    if (n.length() < 4 || n.length() > 8) { toast("4 à 8 chiffres"); return; }
-                    prefs.edit().putString("pin", hash(n)).apply();
-                    showProfile(name, code);
-                }).show();
+        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=avatar,banner,bio&id=eq." + me, null)), a -> {
+            JSONObject o = a.optJSONObject(0);
+            if (id != screen || o == null) return;
+            photo(big, o.optString("avatar"));
+            Bitmap b = bitmap(o.optString("banner"));
+            if (b != null) banner.setImageBitmap(b);
+            bioView.setText(o.isNull("bio") ? "" : o.optString("bio"));
         });
-        option(p, "Personnes bloquées", this::showBlocked);
         section(p, "application");
         run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
             for (int i = 0; i < roles.length(); i++) {
@@ -580,8 +559,6 @@ public class MainActivity extends Activity {
             ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
             showProfile(name, code);
         });
-        option(p, "Chercher une mise à jour", () -> { toast("Recherche..."); checkUpdate(); });
-        option(p, "Se déconnecter", () -> confirm("Se déconnecter ?", this::logout));
     }
 
     String rpc(String function, JSONObject body) throws Exception {
@@ -1208,19 +1185,10 @@ public class MainActivity extends Activity {
         backSettings.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         backSettings.setOnClickListener(v -> showContacts());
         label(head, "Paramètres", 25, WHITE).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        label(p, "Personnalise ton expérience Sychat.", 14, 0xFF8994A3).setGravity(Gravity.START);
-        option(p, "SyChat Boost", this::showBoost);
+        option(p, "Boost", this::showBoost);
         section(p, "personnalisation");
-        option(p, "Thème et couleurs", this::showThemeSettings);
-        option(p, LIGHT ? "Passer au thème sombre" : "Passer au thème clair", () -> { ui_.edit().putBoolean("light", !LIGHT).apply(); recreate(); });
-        option(p, "Mon statut", () -> {
-            EditText s = new EditText(this);
-            s.setHint("Ex : je code");
-            s.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(80)});
-            new Popup(this).setTitle("Statut").setView(s).setNegativeButton("Annuler", null)
-                .setPositiveButton("Enregistrer", (d, w) -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
-                    new JSONObject().put("status_text", s.getText().toString().trim())), x -> toast("Statut enregistré"))).show();
-        });
+        option(p, "Couleurs", this::showThemeSettings);
+        option(p, LIGHT ? "Thème sombre" : "Thème clair", () -> { ui_.edit().putBoolean("light", !LIGHT).apply(); recreate(); });
         option(p, "Notifications", () -> {
             ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
             toast(ui_.getBoolean("notif", true) ? "Notifications activées" : "Notifications désactivées");
@@ -1232,15 +1200,15 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < 3; i++) getPackageManager().setComponentEnabledSetting(new ComponentName(this, getPackageName() + "." + icons[i]), i == w ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
                 toast("Icône mise à jour");
             }).show());
-        section(p, "compte et sécurité");
+        section(p, "sécurité");
         option(p, "Mon profil", () -> run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code&id=eq." + me, null)), a -> { if (a.length() > 0) showProfile(a.optJSONObject(0).optString("pseudo"), a.optJSONObject(0).optString("code")); }));
-        option(p, "Personnes bloquées", this::showBlocked);
-        option(p, prefs.contains("pin") ? "Désactiver le verrouillage PIN" : "Activer le verrouillage PIN", () -> {
+        option(p, "Bloqués", this::showBlocked);
+        option(p, prefs.contains("pin") ? "PIN : activé" : "PIN : désactivé", () -> {
             if (prefs.contains("pin")) { prefs.edit().remove("pin").apply(); toast("Verrouillage désactivé"); showSettings(); return; }
             EditText pin = new EditText(this); pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
             new Popup(this).setTitle("Créer un code PIN").setView(pin).setNegativeButton("Annuler", null).setPositiveButton("Valider", (d,w) -> { String value=pin.getText().toString(); if(value.length()<4||value.length()>8){toast("Entre 4 à 8 chiffres");return;} prefs.edit().putString("pin",hash(value)).apply(); showSettings(); }).show();
         });
-        if (Build.VERSION.SDK_INT >= 28) option(p, prefs.getBoolean("bio", false) ? "Verrouillage par empreinte : activé" : "Verrouillage par empreinte : désactivé", () -> {
+        if (Build.VERSION.SDK_INT >= 28) option(p, prefs.getBoolean("bio", false) ? "Empreinte : activée" : "Empreinte : désactivée", () -> {
             boolean enable = !prefs.getBoolean("bio", false);
             // L'empreinte est demandée pour activer comme pour désactiver.
             askFingerprint("Annuler", () -> {
@@ -1249,9 +1217,18 @@ public class MainActivity extends Activity {
                 showSettings();
             });
         });
-        option(p, "Se déconnecter", () -> confirm("Se déconnecter ?", this::logout));
+        option(p, "Déconnexion", () -> confirm("Se déconnecter ?", this::logout));
         section(p, "à propos");
-        option(p, "Rechercher une mise à jour", () -> { toast("Recherche en cours..."); checkUpdate(); });
+        option(p, "Mise à jour", () -> { toast("Recherche en cours..."); checkUpdate(); });
+    }
+
+    private void editStatus() {
+        EditText s = new EditText(this);
+        s.setHint("Ex : je code");
+        s.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(80)});
+        new Popup(this).setTitle("Statut").setView(s).setNegativeButton("Annuler", null)
+            .setPositiveButton("OK", (d, w) -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
+                new JSONObject().put("status_text", s.getText().toString().trim())), x -> toast("Statut enregistré"))).show();
     }
 
     private void showThemeSettings() {
@@ -1265,9 +1242,6 @@ public class MainActivity extends Activity {
         int[] colors = {0xFF00D68F, 0xFF9B8CFF, 0xFF5AA9FF, 0xFFFF7043, 0xFFFF6B9D, t(0xFFE6EAF0)};
         String[] names = {"Émeraude", "Lavande", "Bleu", "Corail", "Rose", "Argent"};
         for (int i=0;i<colors.length;i++) { final int c=colors[i]; final String n=names[i]; Button b=button(p, n, t(0xFF202833)); b.setTextColor(c); b.setCompoundDrawablePadding(dp(12)); b.setOnClickListener(v->{ORANGE=c;ui_.edit().putInt("accent",c).apply();getWindow().setStatusBarColor(BG);toast("Accentuation mise à jour");showThemeSettings();}); }
-        section(p, "style de l’application");
-        option(p, "Mode sombre graphite", () -> { ui_.edit().putString("theme", "dark").apply(); toast("Thème graphite activé"); });
-        option(p, "Mode noir profond", () -> { ui_.edit().putString("theme", "black").apply(); toast("Thème noir activé"); });
     }
 
     /** Une ligne par badge. Retourne la ligne pour pouvoir y ajouter un bouton. */
@@ -1444,6 +1418,16 @@ public class MainActivity extends Activity {
                 case "invite": line(c, 12,4, 12,20); line(c, 4,12, 20,12); break;
                 case "flag": line(c, 5,22, 5,3); line(c, 5,4, 19,4); line(c, 19,4, 16,9); line(c, 16,9, 19,14); line(c, 19,14, 5,14); break;
                 case "lock": c.drawRoundRect(5, 11, 19, 21, 2, 2, paint); c.drawArc(8, 3, 16, 13, 180, 180, false, paint); break;
+                case "edit": line(c,5,19,6,15); line(c,6,15,16,5); line(c,16,5,19,8); line(c,19,8,9,18); line(c,9,18,5,19); break;
+                case "bolt": line(c,13,3,5,14); line(c,5,14,12,14); line(c,12,14,11,21); line(c,11,21,19,10); line(c,19,10,12,10); line(c,12,10,13,3); break;
+                case "palette": c.drawCircle(12,12,9,paint); c.drawCircle(8,10,1,paint); c.drawCircle(12,7,1,paint); c.drawCircle(16,10,1,paint); break;
+                case "moon": c.drawArc(4,4,20,20,40,280,false,paint); c.drawArc(9,3,23,17,90,120,false,paint); break;
+                case "bell": c.drawArc(7,4,17,16,180,180,false,paint); line(c,7,10,7,17); line(c,17,10,17,17); line(c,4,17,20,17); line(c,10,20,14,20); break;
+                case "app": c.drawRoundRect(5,5,19,19,4,4,paint); break;
+                case "user": c.drawCircle(12,8,4,paint); c.drawArc(5,14,19,28,180,180,false,paint); break;
+                case "print": for (int r = 3; r <= 9; r += 3) c.drawArc(12-r,12-r,12+r,12+r,150,240,false,paint); break;
+                case "exit": line(c,10,4,4,4); line(c,4,4,4,20); line(c,4,20,10,20); line(c,9,12,20,12); line(c,16,8,20,12); line(c,20,12,16,16); break;
+                case "update": c.drawArc(5,5,19,19,30,300,false,paint); line(c,19,4,19,9); line(c,19,9,14,9); break;
                 default: c.drawCircle(12, 12, 8, paint);
             }
         }
@@ -1596,6 +1580,18 @@ public class MainActivity extends Activity {
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setPadding(dp(18), 0, dp(16), 0);
         b.setTextSize(15);
+        String kind = text.startsWith("Boost") ? "bolt" : text.startsWith("Couleurs") ? "palette" : text.startsWith("Thème") ? "moon"
+            : text.startsWith("Notif") ? "bell" : text.startsWith("Icône") ? "app" : text.startsWith("Mon profil") ? "user"
+            : text.startsWith("Bloqués") ? "flag" : text.startsWith("PIN") ? "lock" : text.startsWith("Empreinte") ? "print"
+            : text.startsWith("Déconnexion") ? "exit" : text.startsWith("Mise") ? "update" : null;
+        if (kind != null) {
+            IconView icon = new IconView(this, kind, ORANGE);
+            icon.layout(0, 0, dp(30), dp(30));
+            Bitmap image = Bitmap.createBitmap(dp(30), dp(30), Bitmap.Config.ARGB_8888);
+            icon.draw(new Canvas(image));
+            b.setCompoundDrawablesWithIntrinsicBounds(new android.graphics.drawable.BitmapDrawable(getResources(), image), null, null, null);
+            b.setCompoundDrawablePadding(dp(12));
+        }
         b.setOnClickListener(v -> action.run());
     }
 
