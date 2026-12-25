@@ -474,9 +474,13 @@ public class MainActivity extends Activity {
         profileHeadTitle.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         ImageView banner = new ImageView(this);
         banner.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        banner.setBackground(round(DARK));
+        GradientDrawable shape = round(DARK);
+        shape.setCornerRadius(dp(32));
+        banner.setBackground(shape);
         banner.setClipToOutline(true);
-        p.addView(banner, new LinearLayout.LayoutParams(-1, dp(120)));
+        p.addView(banner, new LinearLayout.LayoutParams(-1, dp(140)));
+        p.setTranslationY(getResources().getDisplayMetrics().heightPixels);
+        p.animate().translationY(0).setDuration(380).setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
         TextView big = avatar(name);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(96), dp(96));
         size.gravity = Gravity.CENTER_HORIZONTAL;
@@ -484,6 +488,16 @@ public class MainActivity extends Activity {
         p.addView(big, size);
         nameLine(p, me, name, 24, true);
         label(p, "ID " + code, 13, ORANGE);
+        TextView mine = label(p, "", 15, WHITE);
+        mine.setBackground(round(DARK));
+        mine.setPadding(dp(18), dp(10), dp(18), dp(10));
+        mine.setVisibility(View.GONE);
+        run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=status_text&id=eq." + me, null)), r -> {
+            JSONObject o = r.optJSONObject(0);
+            if (o == null || o.isNull("status_text") || o.optString("status_text").isEmpty()) return;
+            mine.setText(o.optString("status_text"));
+            mine.setVisibility(View.VISIBLE);
+        });
         TextView bioView = label(p, "", 14, t(0xFFB8B8C0));
         section(p, "badges du profil");
         LinearLayout badgeRow = column();
@@ -1237,7 +1251,7 @@ public class MainActivity extends Activity {
             toast(ui_.getBoolean("notif", true) ? "Notifications activées" : "Notifications désactivées");
             showSettings();
         });
-        option(p, "Icône de l’application", () -> new V20.Menu(this).setTitle("Icône de l’application")
+        option(p, "Icône de l’application", () -> new V20.Menu(this).preview("IconDark", "IconGreen", "IconLight").setTitle("Icône de l’application")
             .setItems(new String[] {"Sombre", "Verte", "Claire"}, (d, w) -> {
                 String[] icons = {"IconDark", "IconGreen", "IconLight"};
                 for (int i = 0; i < 3; i++) getPackageManager().setComponentEnabledSetting(new ComponentName(this, getPackageName() + "." + icons[i]), i == w ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
@@ -1263,6 +1277,7 @@ public class MainActivity extends Activity {
         option(p, "Déconnexion", () -> confirm("Se déconnecter ?", this::logout));
         section(p, "à propos");
         option(p, "Mise à jour", () -> { toast("Recherche en cours..."); checkUpdate(); });
+        group(p);
     }
 
     private void editStatus() {
@@ -1271,7 +1286,31 @@ public class MainActivity extends Activity {
         s.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(80)});
         new Popup(this).setTitle("Statut").setView(s).setNegativeButton("Annuler", null)
             .setPositiveButton("OK", (d, w) -> run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me,
-                new JSONObject().put("status_text", s.getText().toString().trim())), x -> toast("Statut enregistré"))).show();
+                new JSONObject().put("status_text", s.getText().toString().trim())), x -> {
+                toast("Statut enregistré");
+                run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code&id=eq." + me, null)), r -> {
+                    if (r.length() > 0) showProfile(r.optJSONObject(0).optString("pseudo"), r.optJSONObject(0).optString("code"));
+                });
+            })).show();
+    }
+
+    /** Réunit les lignes voisines dans une même carte, séparées par un trait. */
+    private void group(LinearLayout p) {
+        for (int i = 0; i < p.getChildCount(); i++) {
+            View v = p.getChildAt(i);
+            if (!(v instanceof Button)) continue;
+            boolean first = i == 0 || !(p.getChildAt(i - 1) instanceof Button);
+            boolean last = i == p.getChildCount() - 1 || !(p.getChildAt(i + 1) instanceof Button);
+            float top = first ? dp(18) : 0, bottom = last ? dp(18) : 0;
+            GradientDrawable card = new GradientDrawable();
+            card.setColor(DARK);
+            card.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
+            v.setBackground(card);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) v.getLayoutParams();
+            lp.topMargin = first ? dp(12) : dp(1);
+            lp.bottomMargin = 0;
+            v.setLayoutParams(lp);
+        }
     }
 
     private void showThemeSettings() {
@@ -1283,8 +1322,23 @@ public class MainActivity extends Activity {
         label(p, "Choisis une apparence sobre et lisible.", 14, 0xFF8994A3).setGravity(Gravity.START);
         section(p, "couleur d’accentuation");
         int[] colors = {0xFF00D68F, 0xFF9B8CFF, 0xFF5AA9FF, 0xFFFF7043, 0xFFFF6B9D, t(0xFFE6EAF0)};
-        String[] names = {"Émeraude", "Lavande", "Bleu", "Corail", "Rose", "Argent"};
-        for (int i=0;i<colors.length;i++) { final int c=colors[i]; final String n=names[i]; Button b=button(p, n, t(0xFF202833)); b.setTextColor(c); b.setCompoundDrawablePadding(dp(12)); b.setOnClickListener(v->{ORANGE=c;ui_.edit().putInt("accent",c).apply();getWindow().setStatusBarColor(BG);toast("Accentuation mise à jour");showThemeSettings();}); }
+        String[] names = {"Jade", "Améthyste", "Océan", "Braise", "Sakura", "Clair de lune"};
+        LinearLayout line = null;
+        for (int k = 0; k < colors.length; k++) {
+            final int c = colors[k];
+            if (k % 3 == 0) line = row(p);
+            LinearLayout cell = column();
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            View dot = new View(this);
+            GradientDrawable ball = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {c, Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10)});
+            ball.setShape(GradientDrawable.OVAL);
+            if (c == ORANGE) ball.setStroke(dp(3), WHITE);
+            dot.setBackground(ball);
+            cell.addView(dot, new LinearLayout.LayoutParams(dp(62), dp(62)));
+            label(cell, names[k], 13, WHITE);
+            cell.setOnClickListener(v -> { ORANGE = c; ui_.edit().putInt("accent", c).apply(); showThemeSettings(); });
+            line.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+        }
     }
 
     /** Une ligne par badge. Retourne la ligne pour pouvoir y ajouter un bouton. */
@@ -1635,7 +1689,7 @@ public class MainActivity extends Activity {
             {"PIN", "lock"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
         for (String[] entry : map) {
             if (!label.startsWith(entry[0])) continue;
-            IconView icon = new IconView(this, entry[1], entry[1].equals("trash") ? 0xFFFF5A5F : ORANGE);
+            IconView icon = new IconView(this, entry[1], entry[1].equals("trash") || label.startsWith("Déconnexion") ? 0xFFFF5A5F : WHITE);
             icon.layout(0, 0, dp(26), dp(26));
             Bitmap image = Bitmap.createBitmap(dp(26), dp(26), Bitmap.Config.ARGB_8888);
             icon.draw(new Canvas(image));
@@ -1646,11 +1700,12 @@ public class MainActivity extends Activity {
     }
 
     private void option(LinearLayout p, String text, Runnable action) {
-        Button b = button(p, text + "     ›", DARK);
+        Button b = button(p, text, DARK);
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setPadding(dp(18), 0, dp(16), 0);
         b.setTextSize(15);
         decorate(b, text);
+        if (text.startsWith("Déconnexion")) b.setTextColor(0xFFFF5A5F);
         b.setOnClickListener(v -> action.run());
     }
 

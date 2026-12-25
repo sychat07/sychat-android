@@ -300,6 +300,9 @@ final class V20 {
             sheet.setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14));
             sheet.setBackground(a.round(MainActivity.t(0xFF1B1B1F)));
         }
+        private String[] previews;
+        /** Affiche la vraie icône devant chaque choix. */
+        Menu preview(String... aliases) { previews = aliases; return this; }
         Menu setTitle(String title) {
             a.text(sheet, title, 13, MainActivity.t(0xFF9A9AA2));
             return this;
@@ -309,7 +312,16 @@ final class V20 {
                 final int index = i;
                 TextView t = a.text(sheet, items[i], 16, MainActivity.t(0xFFEDEDED));
                 t.setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12));
-                a.decorate(t, items[i]);
+                if (previews == null) a.decorate(t, items[i]);
+                else try {
+                    android.graphics.drawable.Drawable icon = a.getPackageManager().getActivityInfo(
+                            new android.content.ComponentName(a, a.getPackageName() + "." + previews[i]),
+                            android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS).loadIcon(a.getPackageManager());
+                    icon.setBounds(0, 0, a.dp(52), a.dp(52));
+                    t.setCompoundDrawables(icon, null, null, null);
+                    t.setCompoundDrawablePadding(a.dp(16));
+                    t.setGravity(Gravity.CENTER_VERTICAL);
+                } catch (Exception ignored) { }
                 t.setOnClickListener(v -> { d.dismiss(); pick.onClick(d, index); });
             }
             return this;
