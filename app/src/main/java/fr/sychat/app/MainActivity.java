@@ -1719,11 +1719,11 @@ public class MainActivity extends Activity {
         int id = screen;
         shown = "";
         back = swipeRight = this::showGroups;
-        swipeLeft = () -> showGroupMembers(group, g, reload, owner);
         LinearLayout head = column();
         p.addView(head, new LinearLayout.LayoutParams(-1, -2));
         v20.info = new JSONObject();
         Runnable reload = () -> { if (id == screen) { shown = ""; ui.removeCallbacks(poll); poll.run(); } };
+        swipeLeft = () -> showGroupMembers(group, g, reload, owner);
         Consumer<View> groupOptions = anchor -> {
             boolean manage = v20.info.optBoolean("manage");
             String leave = owner ? "Supprimer le groupe" : "Quitter le groupe";
@@ -1919,7 +1919,7 @@ public class MainActivity extends Activity {
                         new AlertDialog.Builder(this).setTitle("Attribuer un rôle à " + pseudo)
                             .setItems(names.toArray(new String[0]), (dlg, which) -> run(() ->
                                 rpc("sychat_group_role_assign", new JSONObject().put("p_group", group)
-                                    .put("p_user", uid).put("p_role", Long.parseLong(ids.get(which)))),
+                                    .put("p_user", uid).put("p_role", "0".equals(ids.get(which)) ? JSONObject.NULL : ids.get(which))),
                                 x -> { toast("Rôle attribué"); showGroupMembers(group, g, reload, owner); }))
                             .show();
                     });
