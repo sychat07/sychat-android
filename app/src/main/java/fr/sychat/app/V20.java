@@ -716,7 +716,7 @@ final class V20 {
     private static final int[] PRESETS = {0xFF1ABC9C, 0xFF2ECC71, 0xFF3498DB, 0xFF9B59B6, 0xFFE91E63,
             0xFFF1C40F, 0xFFE67E22, 0xFFE74C3C, 0xFF95A5A6, 0xFFFFFFFF};
 
-    private void stylePicker(String title, int max, Style done) {
+    void stylePicker(String title, int max, Style done) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(a.dp(8), 0, a.dp(8), 0);

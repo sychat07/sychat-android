@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
     private SharedPreferences ui_;
     boolean picking;
     private boolean pickingBanner;
-    private V20 v20;
+    V20 v20;
     private String friendPhoto;
     private Runnable back;
     private final ExecutorService net = Executors.newFixedThreadPool(4);
@@ -496,9 +496,9 @@ public class MainActivity extends Activity {
         run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=status_text&id=eq." + me, null)), r -> {
             JSONObject o = r.optJSONObject(0);
             if (o == null || o.isNull("status_text") || o.optString("status_text").isEmpty()) return;
-            mine.setText(o.optString("status_text"));
-            mine.setVisibility(View.VISIBLE);
+            showBubble(mine, o.optString("status_text"));
         });
+        besideAvatar(big, mine);
         TextView bioView = label(p, "", 14, t(0xFFB8B8C0));
         section(p, "badges du profil");
         LinearLayout badgeRow = column();
@@ -801,9 +801,10 @@ public class MainActivity extends Activity {
             dot(statusLine(p, userId), big);
             label(p, "ID " + user.optString("code"), 13, ORANGE);
             String bio = user.isNull("bio") ? "" : user.optString("bio");
-            TextView mood = label(p, "", 15, ORANGE);
+            TextView mood = label(p, "", 15, WHITE);
+            besideAvatar(big, mood);
             run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=status_text&id=eq." + userId, null)),
-                r -> { if (r.length() > 0 && !r.optJSONObject(0).isNull("status_text")) mood.setText(r.optJSONObject(0).optString("status_text")); });
+                r -> { if (r.length() > 0 && !r.optJSONObject(0).isNull("status_text")) showBubble(mood, r.optJSONObject(0).optString("status_text")); });
             section(p, "Bio");
             text(card(p), bio.isEmpty() ? "Pas encore de bio." : bio, 15, bio.isEmpty() ? MUTED : WHITE);
             section(p, "Badges");
@@ -1384,6 +1385,47 @@ public class MainActivity extends Activity {
         box.setOnClickListener(v -> d.dismiss());
     }
 
+    /** Place la bulle de statut à droite de la photo, comme sur Discord. */
+    private void besideAvatar(View avatar, TextView bubble) {
+        LinearLayout parent = (LinearLayout) avatar.getParent();
+        int place = parent.indexOfChild(avatar);
+        LinearLayout.LayoutParams old = (LinearLayout.LayoutParams) avatar.getLayoutParams();
+        parent.removeView(avatar);
+        parent.removeView(bubble);
+        LinearLayout line = new LinearLayout(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = old.topMargin;
+        lp.bottomMargin = old.bottomMargin;
+        parent.addView(line, place, lp);
+        line.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        line.addView(avatar, new LinearLayout.LayoutParams(old.width, old.height));
+        LinearLayout side = new LinearLayout(this);
+        line.addView(side, new LinearLayout.LayoutParams(0, -2, 1));
+        GradientDrawable shape = round(DARK);
+        shape.setCornerRadii(new float[] {dp(4), dp(4), dp(16), dp(16), dp(16), dp(16), dp(16), dp(16)});
+        bubble.setBackground(shape);
+        bubble.setPadding(dp(10), dp(8), dp(10), dp(8));
+        bubble.setTextSize(13);
+        bubble.setMaxLines(4);
+        bubble.setVisibility(View.GONE);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-2, -2);
+        at.leftMargin = dp(6);
+        at.topMargin = dp(46);
+        side.addView(bubble, at);
+    }
+
+    private void showBubble(TextView bubble, String text) {
+        if (text.isEmpty()) return;
+        bubble.setText(text);
+        bubble.setVisibility(View.VISIBLE);
+        bubble.setPivotX(0);
+        bubble.setPivotY(0);
+        bubble.setScaleX(.3f);
+        bubble.setScaleY(.3f);
+        bubble.animate().scaleX(1).scaleY(1).setDuration(320)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+    }
+
     private void showThemeSettings() {
         LinearLayout p = page();
         back = this::showSettings;
@@ -1658,6 +1700,7 @@ public class MainActivity extends Activity {
         LinearLayout p = page();
         screenPeer = group;
         int id = screen;
+        swipeLeft = () -> { slide = 0; Members.show(this, group); };
         shown = "";
         back = swipeRight = this::showGroups;
         LinearLayout head = column();
@@ -1840,7 +1883,7 @@ public class MainActivity extends Activity {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
     }
 
-    private void photo(TextView view, String text) {
+    void photo(TextView view, String text) {
         if (text == null || text.isEmpty() || text.equals("null")) return;
         Bitmap circle = circles.get(text);
         if (circle == null) {
@@ -1924,7 +1967,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private TextView avatar(String name) {
+    TextView avatar(String name) {
         TextView t = new TextView(this);
         t.setText(name.substring(0, 1).toUpperCase());
         t.setTextSize(20);

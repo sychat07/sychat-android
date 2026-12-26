@@ -1,100 +1,47 @@
--- SyChat V39 : migration isolée des rôles de groupe.
--- Les nouvelles tables utilisent des UUID de bout en bout pour éviter les anciennes tables incompatibles.
+create table if not exists public.sychat_group_roles (
+  id bigint generated always as identity primary key,
+  group_id text not null, name text not null, color1 text not null, color2 text,
+  unique (group_id, name));
+alter table public.sychat_group_roles enable row level security;
 
-create extension if not exists pgcrypto;
-
-create table if not exists public.sychat_group_roles_v2 (
-  id uuid primary key default gen_random_uuid(),
-  group_id text not null,
-  role_name text not null check (char_length(trim(role_name)) between 1 and 24),
-  created_at timestamptz not null default now(),
-  unique (group_id, role_name)
-);
-
-create table if not exists public.sychat_group_role_assignments_v2 (
-  group_id text not null,
-  role_id uuid not null references public.sychat_group_roles_v2(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  assigned_at timestamptz not null default now(),
-  primary key (group_id, user_id)
-);
-
-create index if not exists sychat_group_role_assignments_v2_role_idx
-  on public.sychat_group_role_assignments_v2(group_id, role_id);
-
-alter table public.sychat_group_roles_v2 enable row level security;
-alter table public.sychat_group_role_assignments_v2 enable row level security;
-
-drop function if exists public.sychat_group_roles(text);
-create function public.sychat_group_roles(p_group text)
-returns jsonb language plpgsql security definer set search_path = public
-as $$
+create or replace function public.sychat_members(p_group text)
+returns jsonb language plpgsql security definer set search_path to 'public' as $$
 begin
-  if not coalesce(public.sychat_member(p_group), false) then
-    raise exception 'Réservé aux membres du groupe' using errcode = '42501';
-  end if;
-  return coalesce((
-    select jsonb_agg(jsonb_build_object(
-      'role_id', r.id, 'role_name', r.role_name, 'user_id', a.user_id
-    ) order by r.role_name, a.user_id)
-    from public.sychat_group_roles_v2 r
-    left join public.sychat_group_role_assignments_v2 a
-      on a.role_id = r.id and a.group_id = r.group_id
-    where r.group_id = p_group
-  ), '[]'::jsonb);
-end;
-$$;
+  if not coalesce(public.sychat_member(p_group), false) then raise exception 'Refusé' using errcode='42501'; end if;
+  return jsonb_build_object(
+    'manage', coalesce(public.sychat_manages(p_group), false),
+    'roles', coalesce((select jsonb_agg(to_jsonb(r) order by r.id) from public.sychat_group_roles r where r.group_id = p_group), '[]'::jsonb),
+    'members', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'pseudo', p.pseudo, 'avatar', p.avatar,
+        'owner', g.owner_id = p.id, 'tag', t.tag) order by p.pseudo)
+      from public.group_members m
+      join public.groups g on g.id = m.group_id
+      join public.profiles p on p.id = m.user_id
+      left join public.sychat_group_tags t on t.group_id = p_group and t.user_id = p.id
+      where m.group_id::text = p_group and not coalesce(m.banned, false)), '[]'::jsonb));
+end $$;
 
-drop function if exists public.sychat_group_role_create(text, text);
-create function public.sychat_group_role_create(p_group text, p_name text)
-returns uuid language plpgsql security definer set search_path = public
-as $$
-declare new_id uuid;
+create or replace function public.sychat_role_save(p_group text, p_name text, p_color1 text, p_color2 text)
+returns void language plpgsql security definer set search_path to 'public' as $$
 begin
-  if not coalesce(public.sychat_manages(p_group), false) then
-    raise exception 'Réservé aux administrateurs du groupe' using errcode = '42501';
+  if not coalesce(public.sychat_manages(p_group), false) then raise exception 'Refusé' using errcode='42501'; end if;
+  if coalesce(char_length(trim(p_name)), 0) not between 1 and 16 or p_color1 !~ '^#[0-9A-Fa-f]{6}$' or p_color2 !~ '^#[0-9A-Fa-f]{6}$' then raise exception 'Valeur invalide'; end if;
+  if p_color2 is not null and not public.sychat_is_admin()
+     and coalesce((select boosts from public.sychat_group_style where group_id = p_group), 0) < 3 then
+    raise exception 'Le dégradé demande 3 Boosts';
   end if;
-  if p_name is null or char_length(trim(p_name)) not between 1 and 24 then
-    raise exception 'Le nom doit contenir de 1 à 24 caractères';
-  end if;
-  insert into public.sychat_group_roles_v2(group_id, role_name)
-    values (p_group, trim(p_name)) returning id into new_id;
-  return new_id;
-end;
-$$;
+  insert into public.sychat_group_roles (group_id, name, color1, color2) values (p_group, trim(p_name), p_color1, p_color2)
+  on conflict (group_id, name) do update set color1 = excluded.color1, color2 = excluded.color2;
+  update public.sychat_group_tags set color1 = p_color1, color2 = p_color2 where group_id = p_group and tag = trim(p_name);
+end $$;
 
-drop function if exists public.sychat_group_role_assign(text, uuid, bigint);
-drop function if exists public.sychat_group_role_assign(text, uuid, uuid);
-create function public.sychat_group_role_assign(p_group text, p_user uuid, p_role uuid)
-returns void language plpgsql security definer set search_path = public
-as $$
+create or replace function public.sychat_role_delete(p_group text, p_name text)
+returns void language plpgsql security definer set search_path to 'public' as $$
 begin
-  if not coalesce(public.sychat_manages(p_group), false) then
-    raise exception 'Réservé aux administrateurs du groupe' using errcode = '42501';
-  end if;
-  if p_role is null then
-    delete from public.sychat_group_role_assignments_v2
-      where group_id = p_group and user_id = p_user;
-    return;
-  end if;
-  if not exists (
-    select 1 from public.sychat_group_roles_v2
-    where id = p_role and group_id = p_group
-  ) then
-    raise exception 'Rôle introuvable';
-  end if;
-  insert into public.sychat_group_role_assignments_v2(group_id, role_id, user_id)
-    values (p_group, p_role, p_user)
-  on conflict (group_id, user_id)
-    do update set role_id = excluded.role_id, assigned_at = now();
-end;
-$$;
+  if not coalesce(public.sychat_manages(p_group), false) then raise exception 'Refusé' using errcode='42501'; end if;
+  delete from public.sychat_group_tags where group_id = p_group and tag = p_name;
+  delete from public.sychat_group_roles where group_id = p_group and name = p_name;
+end $$;
 
-revoke all on function public.sychat_group_roles(text),
-  public.sychat_group_role_create(text, text),
-  public.sychat_group_role_assign(text, uuid, uuid) from public, anon;
-grant execute on function public.sychat_group_roles(text),
-  public.sychat_group_role_create(text, text),
-  public.sychat_group_role_assign(text, uuid, uuid) to authenticated;
-
+revoke all on function public.sychat_members(text), public.sychat_role_save(text,text,text,text), public.sychat_role_delete(text,text) from public, anon;
+grant execute on function public.sychat_members(text), public.sychat_role_save(text,text,text,text), public.sychat_role_delete(text,text) to authenticated;
 notify pgrst, 'reload schema';
