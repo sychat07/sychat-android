@@ -783,7 +783,7 @@ final class V20 {
     private static String hex(int c) { return String.format("#%06X", c & 0xFFFFFF); }
 
     /** Choix libre comme sur Discord : carré, barre des teintes et code. */
-    private void brush(int start, java.util.function.IntConsumer done) {
+    void brush(int start, java.util.function.IntConsumer done) {
         float[] hsv = new float[3];
         Color.colorToHSV(start, hsv);
         EditText code = new EditText(a);

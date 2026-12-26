@@ -27,21 +27,15 @@ final class Members {
         JSONArray roles = data.optJSONArray("roles"), members = data.optJSONArray("members");
         boolean manage = data.optBoolean("manage");
         line(a, list, "Membres · " + members.length(), 20, MainActivity.t(0xFFEDEDED));
-        if (manage) line(a, list, "+ Nouveau rôle", 15, MainActivity.ORANGE).setOnClickListener(v -> {
-            d.dismiss();
-            a.v20.stylePicker("Nouveau rôle", 16, (name, c1, c2) -> change(a, group, "sychat_role_save", "p_name", name, "p_color1", c1, "p_color2", c2));
-        });
+        if (manage) card(a, list, "Rôles  ·  " + roles.length() + "                ›", MainActivity.t(0xFFEDEDED))
+                .setOnClickListener(v -> { d.dismiss(); roleList(a, group, roles); });
         // -2 : propriétaire, puis chaque rôle, puis les membres sans rôle.
         for (int r = -1; r <= roles.length(); r++) {
             JSONObject role = r >= 0 && r < roles.length() ? roles.optJSONObject(r) : null;
             String title = r < 0 ? "Propriétaire" : role == null ? "Membres" : role.optString("name");
             TextView head = line(a, list, title, 13, MainActivity.t(0xFF9A9AA2));
             paint(a, head, role);
-            if (role != null && manage) head.setOnLongClickListener(v -> {
-                d.dismiss();
-                a.confirm("Supprimer le rôle " + title + " ?", () -> change(a, group, "sychat_role_delete", "p_name", title));
-                return true;
-            });
+            if (role != null && manage) head.setOnClickListener(v -> { d.dismiss(); editor(a, group, role); });
             int count = 0;
             for (int i = 0; i < members.length(); i++) {
                 JSONObject m = members.optJSONObject(i);
@@ -84,6 +78,120 @@ final class Members {
         scroll.setTranslationX(width);
         scroll.animate().translationX(0).setDuration(280)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+    }
+
+    /** Écran plein format, comme les réglages d'un serveur. */
+    private static LinearLayout screen(MainActivity a, Dialog d, String title) {
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = a.column();
+        box.setPadding(a.dp(16), a.dp(36), a.dp(16), a.dp(32));
+        line(a, box, "‹   " + title, 21, MainActivity.t(0xFFEDEDED)).setOnClickListener(v -> d.dismiss());
+        ScrollView scroll = new ScrollView(a);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(MainActivity.t(0xFF121214));
+        scroll.addView(box);
+        d.setContentView(scroll);
+        return box;
+    }
+
+    private static void present(MainActivity a, Dialog d) {
+        Window w = d.getWindow();
+        w.setBackgroundDrawableResource(android.R.color.transparent);
+        d.show();
+        w.setLayout(-1, -1);
+        View content = w.findViewById(android.R.id.content);
+        content.setTranslationY(a.dp(500));
+        content.animate().translationY(0).setDuration(300)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+    }
+
+    private static TextView card(MainActivity a, LinearLayout list, String text, int color) {
+        TextView t = line(a, list, text, 16, color);
+        t.setBackground(shape(a, MainActivity.t(0xFF222226), 0));
+        t.setPadding(a.dp(16), a.dp(15), a.dp(16), a.dp(15));
+        ((LinearLayout.LayoutParams) t.getLayoutParams()).topMargin = a.dp(8);
+        ((LinearLayout.LayoutParams) t.getLayoutParams()).width = -1;
+        return t;
+    }
+
+    private static android.graphics.drawable.GradientDrawable shape(MainActivity a, int fill, int border) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(a.dp(14));
+        if (border != 0) g.setStroke(a.dp(2), border);
+        return g;
+    }
+
+    private static void roleList(MainActivity a, String group, JSONArray roles) {
+        Dialog d = new Dialog(a);
+        LinearLayout box = screen(a, d, "Rôles");
+        card(a, box, "+   Créer un rôle", 0xFF5865F2).setOnClickListener(v -> { d.dismiss(); editor(a, group, null); });
+        line(a, box, "TOUCHE UN RÔLE POUR LE MODIFIER", 12, MainActivity.t(0xFF9A9AA2));
+        for (int i = 0; i < roles.length(); i++) {
+            JSONObject role = roles.optJSONObject(i);
+            TextView row = card(a, box, "●   " + role.optString("name"), 0xFFFFFFFF);
+            paint(a, row, role);
+            row.setOnClickListener(v -> { d.dismiss(); editor(a, group, role); });
+        }
+        present(a, d);
+    }
+
+    private static void editor(MainActivity a, String group, JSONObject role) {
+        Dialog d = new Dialog(a);
+        LinearLayout box = screen(a, d, role == null ? "Nouveau rôle" : "Modifier le rôle");
+        int[] pick = {role == null ? 0xFF3498DB : Color.parseColor(role.optString("color1")),
+                role == null || role.isNull("color2") ? 0xFF9B59B6 : Color.parseColor(role.optString("color2"))};
+        boolean[] gradient = {role != null && !role.isNull("color2")};
+        line(a, box, "Nom du rôle", 13, MainActivity.t(0xFF9A9AA2));
+        android.widget.EditText name = new android.widget.EditText(a);
+        name.setText(role == null ? "" : role.optString("name"));
+        name.setSingleLine();
+        name.setTextColor(MainActivity.t(0xFFEDEDED));
+        name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(16)});
+        name.setBackground(shape(a, MainActivity.t(0xFF222226), 0));
+        name.setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14));
+        box.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        TextView preview = card(a, box, "Aperçu du pseudo", 0xFFFFFFFF);
+        TextView style = card(a, box, "", MainActivity.t(0xFFEDEDED));
+        TextView first = card(a, box, "", MainActivity.t(0xFFEDEDED));
+        TextView second = card(a, box, "", MainActivity.t(0xFFEDEDED));
+        Runnable refresh = () -> {
+            preview.setTextColor(pick[0]);
+            preview.getPaint().setShader(gradient[0] ? new LinearGradient(0, 0, a.dp(110), 0, pick[0], pick[1], Shader.TileMode.MIRROR) : null);
+            preview.invalidate();
+            style.setText("Style de rôle : " + (gradient[0] ? "Dégradé" : "Solide") + "     ›");
+            first.setText("●   Couleur du rôle     ›");
+            first.setTextColor(pick[0]);
+            second.setText("●   Seconde couleur     ›");
+            second.setTextColor(pick[1]);
+            second.setVisibility(gradient[0] ? View.VISIBLE : View.GONE);
+        };
+        refresh.run();
+        style.setOnClickListener(v -> new V20.Menu(a).setTitle("Style de rôle")
+                .setItems(new String[] {"Solide", "Dégradé (3 Boosts)"}, (x, w) -> { gradient[0] = w == 1; refresh.run(); }).show());
+        first.setOnClickListener(v -> a.v20.brush(pick[0], c -> { pick[0] = c; refresh.run(); }));
+        second.setOnClickListener(v -> a.v20.brush(pick[1], c -> { pick[1] = c; refresh.run(); }));
+        TextView save = card(a, box, "Enregistrer", 0xFFFFFFFF);
+        save.setGravity(Gravity.CENTER);
+        save.setBackground(shape(a, 0xFF5865F2, 0));
+        save.setOnClickListener(v -> {
+            String text = name.getText().toString().trim();
+            if (text.isEmpty()) { a.note("Donne un nom au rôle"); return; }
+            String c1 = String.format("#%06X", pick[0] & 0xFFFFFF);
+            Object c2 = gradient[0] ? String.format("#%06X", pick[1] & 0xFFFFFF) : JSONObject.NULL;
+            d.dismiss();
+            if (role == null) change(a, group, "sychat_role_save", "p_name", text, "p_color1", c1, "p_color2", c2);
+            else change(a, group, "sychat_role_edit", "p_old", role.optString("name"), "p_name", text, "p_color1", c1, "p_color2", c2);
+        });
+        if (role != null) {
+            TextView delete = card(a, box, "Supprimer le rôle", 0xFFFF5A5F);
+            delete.setGravity(Gravity.CENTER);
+            delete.setOnClickListener(v -> a.confirm("Supprimer le rôle " + role.optString("name") + " ?", () -> {
+                d.dismiss();
+                change(a, group, "sychat_role_delete", "p_name", role.optString("name"));
+            }));
+        }
+        present(a, d);
     }
 
     private static void assign(MainActivity a, Dialog d, String group, JSONObject member, JSONArray roles) {
