@@ -92,6 +92,7 @@ final class V20 {
         plus.setTextColor(MainActivity.t(0xFFEDEDED));
         plus.setGravity(Gravity.CENTER);
         plus.setBackground(a.round(MainActivity.t(0xFF141414)));
+        ((android.graphics.drawable.GradientDrawable) plus.getBackground()).setShape(android.graphics.drawable.GradientDrawable.OVAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(48), a.dp(48));
         lp.rightMargin = a.dp(8);
         bar.addView(plus, 0, lp);

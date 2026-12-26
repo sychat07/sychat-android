@@ -258,6 +258,7 @@ public class MainActivity extends Activity {
         plus.setGravity(Gravity.CENTER);
         plus.setBackground(round(ORANGE));
         plus.setElevation(dp(5));
+        ((android.graphics.drawable.GradientDrawable) plus.getBackground()).setShape(android.graphics.drawable.GradientDrawable.OVAL);
         bottom.addView(plus, new LinearLayout.LayoutParams(dp(58), dp(58)));
         plus.setOnClickListener(v -> showQuickActions());
 
@@ -1137,6 +1138,7 @@ public class MainActivity extends Activity {
         plusLp.gravity = Gravity.CENTER_HORIZONTAL;
         plusLp.topMargin = dp(10);
         plus.setLayoutParams(plusLp);
+        ((android.graphics.drawable.GradientDrawable) plus.getBackground()).setShape(android.graphics.drawable.GradientDrawable.OVAL);
         plus.setOnClickListener(v -> showGroupActions());
         cached("groups", () -> {
             JSONArray groups = new JSONArray(rpc("list_groups", new JSONObject()));
