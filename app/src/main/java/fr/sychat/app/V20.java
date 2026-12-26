@@ -49,7 +49,7 @@ final class V20 {
 
     static String preview(String content) {
         String type = meta(content).optString("m");
-        return type.equals("img") ? "Photo" : type.equals("vid") ? "Vidéo" : body(content);
+        return type.equals("img") ? "Photo" : type.equals("vid") ? "Vidéo" : type.equals("aud") ? "Vocal" : body(content);
     }
 
     /** Ajoute la citation en cours au texte à envoyer. */
@@ -96,6 +96,15 @@ final class V20 {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(a.dp(48), a.dp(48));
         lp.rightMargin = a.dp(8);
         bar.addView(plus, 0, lp);
+        TextView mic = new TextView(a);
+        a.decorate(mic, "Vocal");
+        mic.setPadding(a.dp(11), 0, 0, 0);
+        mic.setGravity(Gravity.CENTER_VERTICAL);
+        mic.setBackground(micShape(false));
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(a.dp(48), a.dp(48));
+        place.rightMargin = a.dp(8);
+        bar.addView(mic, 1, place);
+        mic.setOnClickListener(x -> { if (recorder == null) startVoice(mic); else stopVoice(true); });
         plus.setOnClickListener(v -> {
             a.picking = true;
             a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
@@ -163,6 +172,10 @@ final class V20 {
             a.run(() -> picture(path), bitmap -> image.setImageBitmap(bitmap));
         }
         if (type.equals("vid")) line(box, "▶ Lire la vidéo", 17, color);
+        if (type.equals("aud")) {
+            int s = meta.optInt("s");
+            line(box, "▶  Vocal  " + s / 60 + ":" + String.format("%02d", s % 60), 17, color);
+        }
         String time = "";
         try {
             time = java.time.OffsetDateTime.parse(m.optString("created_at"))
@@ -186,7 +199,7 @@ final class V20 {
         };
         gestures(box, () -> { if (!gone) answer.run(); },
                 () -> { if (!gone) messageMenu(key, shownText, own, answer, extra); },
-                () -> { if (type.equals("img") || type.equals("vid")) open(type, path); });
+                () -> { if (type.equals("img") || type.equals("vid")) open(type, path); else if (type.equals("aud")) play(path); });
         if (!gone) reactionLine(list, key, lp.gravity);
     }
 
@@ -444,6 +457,105 @@ final class V20 {
             if (!part.renameTo(f)) throw new Exception("Enregistrement impossible");
         }
         return f;
+    }
+
+    private android.media.MediaRecorder recorder;
+    private android.media.MediaPlayer player;
+    private String playing, voiceConv;
+    private File voiceFile;
+    private long voiceStart;
+    private TextView voiceButton;
+    private Runnable voiceSent;
+
+    private android.graphics.drawable.GradientDrawable micShape(boolean on) {
+        android.graphics.drawable.GradientDrawable g = a.round(on ? 0xFFE0383E : MainActivity.t(0xFF141414));
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        return g;
+    }
+
+    private void startVoice(TextView button) {
+        if (a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            a.requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, 77);
+            return;
+        }
+        if (player != null) { player.release(); player = null; }
+        try {
+            voiceFile = File.createTempFile("vocal", ".m4a", a.getCacheDir());
+            recorder = new android.media.MediaRecorder();
+            recorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioEncodingBitRate(64000);
+            recorder.setAudioSamplingRate(44100);
+            recorder.setMaxDuration(120000);
+            recorder.setOutputFile(voiceFile.getPath());
+            recorder.setOnInfoListener((r, what, extra) -> {
+                if (what == android.media.MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) stopVoice(true);
+            });
+            recorder.prepare();
+            recorder.start();
+        } catch (Exception e) {
+            if (recorder != null) recorder.release();
+            recorder = null;
+            a.toast("Micro indisponible");
+            return;
+        }
+        voiceConv = conv;
+        voiceSent = sent;
+        voiceStart = System.currentTimeMillis();
+        voiceButton = button;
+        button.setBackground(micShape(true));
+        button.animate().scaleX(1.18f).scaleY(1.18f).setDuration(200).start();
+        a.toast("Enregistrement… touche le micro pour envoyer");
+    }
+
+    void stopVoice(boolean send) {
+        if (recorder == null) return;
+        boolean ok = true;
+        try { recorder.stop(); } catch (RuntimeException e) { ok = false; }
+        recorder.release();
+        recorder = null;
+        voiceButton.setBackground(micShape(false));
+        voiceButton.animate().scaleX(1).scaleY(1).setDuration(150).start();
+        int seconds = (int) ((System.currentTimeMillis() - voiceStart) / 1000);
+        File source = voiceFile;
+        if (!send || !ok || seconds < 1) { source.delete(); return; }
+        String c = voiceConv;
+        Runnable done = voiceSent;
+        a.toast("Envoi…");
+        a.run(() -> {
+            byte[] bytes;
+            try (InputStream in = new java.io.FileInputStream(source)) { bytes = read(in); }
+            String path = c + "/" + java.util.UUID.randomUUID() + ".m4a";
+            transfer("POST", path, bytes, "audio/mp4");
+            source.delete();
+            String content = MARK + new JSONObject().put("m", "aud").put("p", path).put("s", seconds) + MARK;
+            if (c.startsWith("g_")) a.rpc("send_group", new JSONObject().put("p_id", c.substring(2)).put("p_content", content));
+            else {
+                String[] ids = c.split("_");
+                a.api("POST", "/rest/v1/messages", new JSONObject()
+                        .put("recipient_id", ids[1].equals(a.me) ? ids[2] : ids[1]).put("content", content));
+            }
+            return path;
+        }, x -> done.run());
+    }
+
+    private void play(String path) {
+        if (player != null) {
+            player.release();
+            player = null;
+            if (path.equals(playing)) return;
+        }
+        playing = path;
+        a.run(() -> file("aud", path), f -> {
+            try {
+                if (player != null) player.release();
+                player = new android.media.MediaPlayer();
+                player.setDataSource(f.getPath());
+                player.prepare();
+                player.start();
+            } catch (Exception e) { a.toast("Lecture impossible"); }
+        });
     }
 
     private Bitmap picture(String path) throws Exception {

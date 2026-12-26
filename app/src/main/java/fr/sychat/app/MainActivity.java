@@ -1670,6 +1670,7 @@ public class MainActivity extends Activity {
                 case "sun": c.drawCircle(12,12,4,paint); for (int k = 0; k < 8; k++) { double t = k * Math.PI / 4; line(c,12+7*(float)Math.cos(t),12+7*(float)Math.sin(t),12+10*(float)Math.cos(t),12+10*(float)Math.sin(t)); } break;
                 case "reply": line(c,10,6,4,11); line(c,4,11,10,16); c.drawArc(0,11,20,29,270,90,false,paint); break;
                 case "gear": c.drawCircle(12,12,3,paint); c.drawCircle(12,12,7,paint); for (int k = 0; k < 8; k++) { double t = k * Math.PI / 4; line(c,12+7*(float)Math.cos(t),12+7*(float)Math.sin(t),12+10*(float)Math.cos(t),12+10*(float)Math.sin(t)); } break;
+                case "mic": c.drawRoundRect(9,3,15,14,3,3,paint); c.drawArc(5,6,19,18,0,180,false,paint); line(c,12,18,12,21); line(c,8,21,16,21); break;
                 default: c.drawCircle(12, 12, 8, paint);
             }
         }
@@ -1824,7 +1825,7 @@ public class MainActivity extends Activity {
             {"Description", "edit"}, {"Photo", "image"}, {"Bannière", "image"}, {"Boost", "bolt"}, {"Couleurs", "palette"},
             {"Personnaliser", "palette"}, {"Tag", "palette"}, {"Thème", "moon"}, {"Sombre", "moon"}, {"Clair", "sun"},
             {"Système", "app"}, {"Notif", "bell"}, {"Icône", "app"}, {"Mon profil", "user"}, {"Membre", "user"},
-            {"PIN", "lock"}, {"Captures", "image"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
+            {"PIN", "lock"}, {"Vocal", "mic"}, {"Captures", "image"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
         for (String[] entry : map) {
             if (!label.startsWith(entry[0])) continue;
             IconView icon = new IconView(this, entry[1], entry[1].equals("trash") || label.startsWith("Déconnexion") ? 0xFFFF5A5F : WHITE);
@@ -2088,7 +2089,8 @@ public class MainActivity extends Activity {
     protected void onStart() { super.onStart(); if (locked && me != null) showLock(); }
 
     @Override
-    protected void onStop() { super.onStop(); if (!picking) locked = me != null && hasLock(); if (fingerprint != null) fingerprint.cancel(); }
+    protected void onStop() { super.onStop();
+        v20.stopVoice(false); if (!picking) locked = me != null && hasLock(); if (fingerprint != null) fingerprint.cancel(); }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
