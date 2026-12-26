@@ -16,7 +16,11 @@ import org.json.JSONObject;
 /** Panneau des membres d'un groupe, rangés par rôle. */
 final class Members {
     static void show(MainActivity a, String group) {
-        a.run(() -> new JSONObject(a.rpc("sychat_members", new JSONObject().put("p_group", group))), data -> open(a, group, data));
+        a.run(() -> {
+            JSONObject body = new JSONObject().put("p_group", group);
+            int mine = Integer.parseInt(a.rpc("sychat_mine", body).trim());
+            return new JSONObject(a.rpc("sychat_members", body)).put("manage", (mine & 2) != 0).put("kick", (mine & 4) != 0);
+        }, data -> open(a, group, data));
     }
 
     private static void open(MainActivity a, String group, JSONObject data) {
@@ -25,7 +29,7 @@ final class Members {
         LinearLayout list = a.column();
         list.setPadding(a.dp(16), a.dp(36), a.dp(16), a.dp(24));
         JSONArray roles = data.optJSONArray("roles"), members = data.optJSONArray("members");
-        boolean manage = data.optBoolean("manage");
+        boolean manage = data.optBoolean("manage"), kick = data.optBoolean("kick");
         line(a, list, "Membres · " + members.length(), 20, MainActivity.t(0xFFEDEDED));
         if (manage) card(a, list, "Rôles  ·  " + roles.length() + "                ›", MainActivity.t(0xFFEDEDED))
                 .setOnClickListener(v -> { d.dismiss(); roleList(a, group, roles); });
@@ -61,7 +65,7 @@ final class Members {
                 row.setAlpha(0);
                 row.setTranslationX(a.dp(50));
                 row.animate().alpha(1).translationX(0).setStartDelay(i * 35L).setDuration(250).start();
-                if (manage) row.setOnClickListener(v -> assign(a, d, group, m, roles));
+                if ((manage || kick) && !owner) row.setOnClickListener(v -> assign(a, d, group, m, manage ? roles : new JSONArray(), manage, kick));
             }
             if (count == 0 && role == null) list.removeView(head);
         }
@@ -155,6 +159,26 @@ final class Members {
         TextView style = card(a, box, "", MainActivity.t(0xFFEDEDED));
         TextView first = card(a, box, "", MainActivity.t(0xFFEDEDED));
         TextView second = card(a, box, "", MainActivity.t(0xFFEDEDED));
+        int[] palette = {0xFF1ABC9C, 0xFF2ECC71, 0xFF3498DB, 0xFF9B59B6, 0xFFE91E63, 0xFFF1C40F, 0xFFE67E22, 0xFFE74C3C, 0xFF95A5A6, 0xFF607D8B};
+        android.widget.GridLayout grid = new android.widget.GridLayout(a);
+        grid.setColumnCount(5);
+        box.addView(grid, box.indexOfChild(first) + 1);
+        int[] perms = {role == null ? 0 : role.optInt("perms")};
+        line(a, box, "PERMISSIONS", 12, MainActivity.t(0xFF9A9AA2));
+        String[] titles = {"Administrateur\nToutes les permissions", "Gérer les rôles\nCréer, modifier et attribuer", "Expulser des membres\nRetirer quelqu’un du groupe"};
+        for (int i = 0; i < 3; i++) {
+            int bit = 1 << i;
+            android.widget.Switch toggle = new android.widget.Switch(a);
+            toggle.setText(titles[i]);
+            toggle.setTextColor(MainActivity.t(0xFFEDEDED));
+            toggle.setChecked((perms[0] & bit) != 0);
+            toggle.setBackground(shape(a, MainActivity.t(0xFF222226), 0));
+            toggle.setPadding(a.dp(16), a.dp(12), a.dp(12), a.dp(12));
+            toggle.setOnCheckedChangeListener((v, on) -> perms[0] = on ? perms[0] | bit : perms[0] & ~bit);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = a.dp(8);
+            box.addView(toggle, lp);
+        }
         Runnable refresh = () -> {
             preview.setTextColor(pick[0]);
             preview.getPaint().setShader(gradient[0] ? new LinearGradient(0, 0, a.dp(110), 0, pick[0], pick[1], Shader.TileMode.MIRROR) : null);
@@ -167,6 +191,17 @@ final class Members {
             second.setVisibility(gradient[0] ? View.VISIBLE : View.GONE);
         };
         refresh.run();
+        for (int color : palette) {
+            View dot = new View(a);
+            android.graphics.drawable.GradientDrawable ball = shape(a, color, 0);
+            ball.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dot.setBackground(ball);
+            dot.setOnClickListener(v -> { pick[0] = color; refresh.run(); });
+            android.widget.GridLayout.LayoutParams at = new android.widget.GridLayout.LayoutParams();
+            at.width = at.height = a.dp(42);
+            at.setMargins(a.dp(10), a.dp(10), a.dp(10), 0);
+            grid.addView(dot, at);
+        }
         style.setOnClickListener(v -> new V20.Menu(a).setTitle("Style de rôle")
                 .setItems(new String[] {"Solide", "Dégradé (3 Boosts)"}, (x, w) -> { gradient[0] = w == 1; refresh.run(); }).show());
         first.setOnClickListener(v -> a.v20.brush(pick[0], c -> { pick[0] = c; refresh.run(); }));
@@ -180,31 +215,31 @@ final class Members {
             String c1 = String.format("#%06X", pick[0] & 0xFFFFFF);
             Object c2 = gradient[0] ? String.format("#%06X", pick[1] & 0xFFFFFF) : JSONObject.NULL;
             d.dismiss();
-            if (role == null) change(a, group, "sychat_role_save", "p_name", text, "p_color1", c1, "p_color2", c2);
-            else change(a, group, "sychat_role_edit", "p_old", role.optString("name"), "p_name", text, "p_color1", c1, "p_color2", c2);
+            change(a, group, "sychat_role_put", "p_old", role == null ? JSONObject.NULL : role.optString("name"),
+                    "p_name", text, "p_color1", c1, "p_color2", c2, "p_perms", perms[0]);
         });
         if (role != null) {
             TextView delete = card(a, box, "Supprimer le rôle", 0xFFFF5A5F);
             delete.setGravity(Gravity.CENTER);
             delete.setOnClickListener(v -> a.confirm("Supprimer le rôle " + role.optString("name") + " ?", () -> {
                 d.dismiss();
-                change(a, group, "sychat_role_delete", "p_name", role.optString("name"));
+                change(a, group, "sychat_role_drop", "p_name", role.optString("name"));
             }));
         }
         present(a, d);
     }
 
-    private static void assign(MainActivity a, Dialog d, String group, JSONObject member, JSONArray roles) {
-        String[] names = new String[roles.length() + 1];
-        for (int i = 0; i < roles.length(); i++) names[i] = roles.optJSONObject(i).optString("name");
-        names[roles.length()] = "Retirer le rôle";
-        new V20.Menu(a).setTitle(member.optString("pseudo")).setItems(names, (x, w) -> {
+    private static void assign(MainActivity a, Dialog d, String group, JSONObject member, JSONArray roles, boolean manage, boolean kick) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (int i = 0; i < roles.length(); i++) names.add(roles.optJSONObject(i).optString("name"));
+        if (manage) names.add("Retirer le rôle");
+        if (kick) names.add("Expulser");
+        new V20.Menu(a).setTitle(member.optString("pseudo")).setItems(names.toArray(new String[0]), (x, w) -> {
             d.dismiss();
-            JSONObject role = roles.optJSONObject(w);
-            change(a, group, "sychat_set_tag", "p_user", member.optString("id"),
-                    "p_tag", role == null ? "" : role.optString("name"),
-                    "p_color1", role == null ? "#FFFFFF" : role.optString("color1"),
-                    "p_color2", role == null || role.isNull("color2") ? JSONObject.NULL : role.optString("color2"));
+            String user = member.optString("id");
+            if (kick && w == names.size() - 1)
+                a.confirm("Expulser " + member.optString("pseudo") + " ?", () -> change(a, group, "sychat_role_kick", "p_user", user));
+            else change(a, group, "sychat_role_assign", "p_user", user, "p_name", w < roles.length() ? names.get(w) : "");
         }).show();
     }
 
