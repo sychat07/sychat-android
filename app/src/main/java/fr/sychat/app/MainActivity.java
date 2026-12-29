@@ -297,16 +297,36 @@ public class MainActivity extends Activity {
                 list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
                 return;
             }
+            // En haut : les discussions commencées. En bas : les autres contacts.
+            LinearLayout welcome = column();
+            welcome.setGravity(Gravity.CENTER);
+            welcome.setPadding(dp(24), dp(20), dp(24), dp(28));
+            welcome.addView(new EmptyArt(this), new LinearLayout.LayoutParams(-1, dp(150)));
+            label(welcome, "Bienvenue sur SyChat", 20, WHITE).setGravity(Gravity.CENTER);
+            label(welcome, "Touche un contact ci-dessous pour commencer à discuter.", 14, 0xFF8A95A3).setGravity(Gravity.CENTER);
+            welcome.setVisibility(View.GONE);
+            list.addView(welcome);
+            LinearLayout recent = column();
+            list.addView(recent);
+            LinearLayout others = column();
+            TextView title = label(others, "Tes contacts sur SyChat", 14, ORANGE);
+            title.setGravity(Gravity.START);
+            title.setPadding(dp(6), dp(16), 0, dp(4));
+            bold(title);
+            list.addView(others);
+            int[] waiting = {contacts.length()};
             for (int i = 0; i < contacts.length(); i++) {
                 JSONObject o = contacts.optJSONObject(i);
                 if (o == null) continue;
+                LinearLayout card = column();
+                others.addView(card);
                 String name = o.optString("pseudo", "Utilisateur");
                 String friend = o.optString("id");
                 String pic = o.optString("avatar");
                 LinearLayout item = new LinearLayout(this);
                 item.setGravity(Gravity.CENTER_VERTICAL);
                 item.setPadding(dp(4), dp(12), dp(4), dp(12));
-                list.addView(item, new LinearLayout.LayoutParams(-1, -2));
+                card.addView(item, new LinearLayout.LayoutParams(-1, -2));
                 TextView face = avatar(name);
                 photo(face, pic);
                 item.addView(face);
@@ -317,7 +337,23 @@ public class MainActivity extends Activity {
                 last.setGravity(Gravity.START);
                 last.setSingleLine();
                 last.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                lastMessage(last, friend);
+                lastMessage(last, friend, text -> {
+                    waiting[0]--;
+                    if (!text.isEmpty()) {
+                        java.time.Instant when = (java.time.Instant) last.getTag();
+                        int place = 0;
+                        while (place < recent.getChildCount() && ((java.time.Instant) recent.getChildAt(place).getTag()).isAfter(when)) place++;
+                        others.removeView(card);
+                        card.setTag(when);
+                        recent.addView(card, place);
+                        card.setAlpha(0);
+                        card.animate().alpha(1).setDuration(250).start();
+                    }
+                    if (waiting[0] == 0) {
+                        if (recent.getChildCount() == 0) welcome.setVisibility(View.VISIBLE);
+                        if (others.getChildCount() == 1) others.setVisibility(View.GONE);
+                    }
+                });
                 TextView state = statusLine(texts, friend);
                 state.setGravity(Gravity.START);
                 dot(state, face);
@@ -331,7 +367,7 @@ public class MainActivity extends Activity {
                 line.setBackgroundColor(t(0xFF202020));
                 LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(-1, dp(1));
                 lineLp.leftMargin = dp(58);
-                list.addView(line, lineLp);
+                card.addView(line, lineLp);
             }
         });
     }
@@ -1484,7 +1520,7 @@ public class MainActivity extends Activity {
     }
 
     /** Dernier message et heure, sans montrer ce qui a été supprimé ou effacé. */
-    private void lastMessage(TextView view, String friend) {
+    private void lastMessage(TextView view, String friend, java.util.function.Consumer<String> done) {
         run(() -> {
             JSONArray m = new JSONArray(api("GET", "/rest/v1/messages?select=id,sender_id,recipient_id,content,created_at&order=id.desc&limit=1&or=(and(sender_id.eq."
                     + me + ",recipient_id.eq." + friend + "),and(sender_id.eq." + friend + ",recipient_id.eq." + me + "))", null));
@@ -1503,9 +1539,13 @@ public class MainActivity extends Activity {
                 if (e.optBoolean("deleted") && (own || e.optBoolean("manager"))) { content = "Message supprimé"; break; }
                 if (own && !e.optBoolean("deleted")) content = e.optString("content");
             }
+            view.setTag(at.toInstant());
             return at.atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
                     + "  " + (o.optString("sender_id").equals(me) ? "Toi : " : "") + v20.preview(content);
-        }, text -> view.setText(text));
+        }, text -> {
+            view.setText(text);
+            done.accept(text);
+        });
     }
 
     /** Icône blanche dans un carré de couleur. */
