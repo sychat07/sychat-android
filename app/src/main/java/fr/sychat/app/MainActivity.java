@@ -1284,8 +1284,7 @@ public class MainActivity extends Activity {
                 ui_.edit().putString("mode", new String[] {"dark", "light", "system"}[w]).apply();
                 recreate();
             }).show());
-        option(p, "Fond de discussion", () -> new V20.Menu(this).setTitle("Fond de discussion")
-            .setItems(Wallpaper.NAMES, (d, w) -> { ui_.edit().putInt("wall", w).apply(); toast(Wallpaper.NAMES[w]); }).show());
+        option(p, "Fond de discussion", this::wallpaperPicker);
         option(p, "Notifications", () -> {
             ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
             toast(ui_.getBoolean("notif", true) ? "Notifications activées" : "Notifications désactivées");
@@ -1475,6 +1474,57 @@ public class MainActivity extends Activity {
         icon.setColorFilter(0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN);
         icon.draw(canvas);
         b.setCompoundDrawablesWithIntrinsicBounds(new android.graphics.drawable.BitmapDrawable(getResources(), image), null, null, null);
+    }
+
+    /** Aperçu de chaque fond avec deux bulles d'exemple. */
+    private void wallpaperPicker() {
+        android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = column();
+        box.setPadding(dp(10), dp(14), dp(10), dp(14));
+        box.setBackground(round(t(0xFF1B1B1F)));
+        label(box, "Fond de discussion", 17, WHITE);
+        LinearLayout line = null;
+        for (int i = 0; i < Wallpaper.NAMES.length; i++) {
+            int choice = i;
+            if (i % 2 == 0) line = row(box);
+            LinearLayout cell = column();
+            cell.setPadding(dp(5), 0, dp(5), 0);
+            LinearLayout sample = column();
+            sample.setPadding(dp(8), dp(8), dp(8), dp(8));
+            sample.setGravity(Gravity.CENTER_VERTICAL);
+            sample.setBackground(new Wallpaper(i, getResources().getDisplayMetrics().density));
+            sampleBubble(sample, "Salut !", false);
+            sampleBubble(sample, "Ça va ?", true);
+            cell.addView(sample, new LinearLayout.LayoutParams(-1, dp(150)));
+            label(cell, Wallpaper.NAMES[i] + (wallpaper() == i ? "  ✓" : ""), 14, WHITE).setGravity(Gravity.CENTER);
+            cell.setOnClickListener(v -> {
+                ui_.edit().putInt("wall", choice).apply();
+                d.dismiss();
+                toast(Wallpaper.NAMES[choice]);
+            });
+            line.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        d.setContentView(box);
+        android.view.Window w = d.getWindow();
+        w.setBackgroundDrawableResource(android.R.color.transparent);
+        d.show();
+        w.setGravity(Gravity.BOTTOM);
+        w.setLayout(-1, -2);
+    }
+
+    private void sampleBubble(LinearLayout parent, String text, boolean own) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(13);
+        t.setTextColor(own ? 0xFF000000 : LIGHT ? 0xFF000000 : 0xFFFFFFFF);
+        GradientDrawable skin = round(own ? ORANGE : LIGHT ? 0xFFFFFFFF : 0xFF212A33);
+        t.setBackground(skin);
+        t.setPadding(dp(12), dp(7), dp(12), dp(7));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.gravity = own ? Gravity.END : Gravity.START;
+        lp.topMargin = dp(6);
+        parent.addView(t, lp);
     }
 
     private void showThemeSettings() {
@@ -1684,6 +1734,7 @@ public class MainActivity extends Activity {
             c.translate(getWidth() / 2f, getHeight() / 2f);
             c.scale(unit, unit);
             c.translate(-12, -12);
+            if (Icons.draw(c, kind, paint.getColor())) return;
             switch (kind) {
                 case "back": line(c, 15,5, 8,12); line(c, 8,12, 15,19); break;
                 case "chevron": line(c, 9,5, 16,12); line(c, 16,12, 9,19); break;
