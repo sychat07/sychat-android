@@ -215,12 +215,12 @@ public class MainActivity extends Activity {
             photo(myAvatar, myPhoto);
         });
         TextView brand = new TextView(this);
-        brand.setText("SYCHAT");
-        brand.setTextSize(25);
-        brand.setLetterSpacing(.08f);
+        brand.setText("SyChat");
+        brand.setTextSize(21);
         brand.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         brand.setTextColor(WHITE);
-        brand.setGravity(Gravity.CENTER);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand.setPadding(dp(18), 0, 0, 0);
         head.addView(brand, new LinearLayout.LayoutParams(0, -1, 1));
         IconView search = new IconView(this, "search", WHITE);
         search.setOnClickListener(v -> addFriend());
@@ -251,6 +251,7 @@ public class MainActivity extends Activity {
         bottom.setGravity(Gravity.CENTER);
         bottom.setPadding(0, dp(10), 0, dp(4));
         p.addView(bottom, new LinearLayout.LayoutParams(-1, dp(78)));
+        bottom.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         TextView plus = new TextView(this);
         plus.setText("+");
         plus.setTextSize(38);
@@ -1064,17 +1065,14 @@ public class MainActivity extends Activity {
 
     private void tabs(LinearLayout p, boolean groups) {
         android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
-        holder.setBackground(round(t(0xFF121214)));
-        holder.setPadding(dp(4), dp(4), dp(4), dp(4));
         p.addView(holder, new LinearLayout.LayoutParams(-1, dp(48)));
         // Bulle de verre : teinte translucide, reflet et bord clair.
         View glass = new View(this);
-        GradientDrawable shine = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {ORANGE | 0xFF000000, (ORANGE & 0x00FFFFFF) | 0xB0000000});
-        shine.setCornerRadius(dp(20));
-        shine.setStroke(dp(1), 0x99FFFFFF);
+        GradientDrawable shine = new GradientDrawable();
+        shine.setColor(LIGHT ? 0xFF1C1C1E : ORANGE);
+        shine.setCornerRadius(dp(3));
         glass.setBackground(shine);
-        holder.addView(glass, new android.widget.FrameLayout.LayoutParams(0, -1));
+        holder.addView(glass, new android.widget.FrameLayout.LayoutParams(0, dp(3), Gravity.BOTTOM));
         LinearLayout bar = new LinearLayout(this);
         holder.addView(bar, new android.widget.FrameLayout.LayoutParams(-1, -1));
         String[] names = {"Conversations", "Groupes", "Boost"};
@@ -1082,7 +1080,7 @@ public class MainActivity extends Activity {
         TextView[] items = new TextView[3];
         for (int i = 0; i < names.length; i++) {
             int index = i;
-            TextView t = label(bar, names[i], 14, i == selected ? 0xFF06120D : t(0xFF9A9AA2));
+            TextView t = label(bar, names[i], 14, i == selected ? WHITE : t(0xFF9A9AA2));
             items[i] = t;
             bold(t);
             t.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
@@ -1090,7 +1088,7 @@ public class MainActivity extends Activity {
             if (i != selected) t.setOnClickListener(v -> {
                 for (TextView other : items) other.setClickable(false);
                 items[selected].setTextColor(t(0xFF9A9AA2));
-                t.setTextColor(0xFF06120D);
+                t.setTextColor(WHITE);
                 // La bulle s'étire en glissant puis reprend sa forme.
                 glass.animate().translationX(index * glass.getWidth()).scaleX(1.18f).scaleY(.88f).setDuration(170)
                         .withEndAction(() -> glass.animate().scaleX(1).scaleY(1).setDuration(130)
@@ -1135,7 +1133,7 @@ public class MainActivity extends Activity {
         TextView plus = label(p, "+", 34, 0xFF07130F);
         plus.setBackground(round(ORANGE));
         LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(dp(58), dp(58));
-        plusLp.gravity = Gravity.CENTER_HORIZONTAL;
+        plusLp.gravity = Gravity.END;
         plusLp.topMargin = dp(10);
         plus.setLayoutParams(plusLp);
         ((android.graphics.drawable.GradientDrawable) plus.getBackground()).setShape(android.graphics.drawable.GradientDrawable.OVAL);
