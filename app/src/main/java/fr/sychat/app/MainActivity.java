@@ -1068,45 +1068,40 @@ public class MainActivity extends Activity {
     }
 
     private void tabs(LinearLayout p, boolean groups) {
-        android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
-        p.addView(holder, new LinearLayout.LayoutParams(-1, dp(48)));
-        // Bulle de verre : teinte translucide, reflet et bord clair.
-        View glass = new View(this);
-        GradientDrawable shine = new GradientDrawable();
-        shine.setColor(LIGHT ? 0xFF1C1C1E : ORANGE);
-        shine.setCornerRadius(dp(3));
-        glass.setBackground(shine);
-        holder.addView(glass, new android.widget.FrameLayout.LayoutParams(0, dp(3), Gravity.BOTTOM));
-        LinearLayout bar = new LinearLayout(this);
-        holder.addView(bar, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        String[] names = {"Conversations", "Groupes", "Boost"};
+        LinearLayout nav = new LinearLayout(this);
+        nav.setBackground(round(t(0xFF17191D)));
+        nav.setPadding(0, dp(6), 0, dp(4));
+        String[] names = {"Chats", "Groupes", "Boost", "Réglages"};
+        String[] icons = {"nav_chat", "nav_group", "nav_boost", "nav_gear"};
         int selected = groups ? 1 : 0;
-        TextView[] items = new TextView[3];
         for (int i = 0; i < names.length; i++) {
             int index = i;
-            TextView t = label(bar, names[i], 14, i == selected ? WHITE : t(0xFF9A9AA2));
-            items[i] = t;
-            bold(t);
-            t.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
-            t.setGravity(Gravity.CENTER);
-            if (i != selected) t.setOnClickListener(v -> {
-                for (TextView other : items) other.setClickable(false);
-                items[selected].setTextColor(t(0xFF9A9AA2));
-                t.setTextColor(WHITE);
-                // La bulle s'étire en glissant puis reprend sa forme.
-                glass.animate().translationX(index * glass.getWidth()).scaleX(1.18f).scaleY(.88f).setDuration(170)
-                        .withEndAction(() -> glass.animate().scaleX(1).scaleY(1).setDuration(130)
-                                .setInterpolator(new android.view.animation.OvershootInterpolator(3f))
-                                .withEndAction(() -> {
-                                    if (index == 0) showContacts(); else if (index == 1) showGroups(); else showBoost();
-                                }).start()).start();
-            });
+            int color = i == selected ? (LIGHT ? 0xFF3390EC : ORANGE) : 0xFF8A9099;
+            LinearLayout item = column();
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            View icon = new View(this);
+            IconView drawn = new IconView(this, icons[i], color);
+            drawn.layout(0, 0, dp(26), dp(26));
+            Bitmap image = Bitmap.createBitmap(dp(26), dp(26), Bitmap.Config.ARGB_8888);
+            drawn.draw(new Canvas(image));
+            android.graphics.drawable.Drawable picture = new android.graphics.drawable.BitmapDrawable(getResources(), image);
+            picture.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+            icon.setBackground(picture);
+            item.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            TextView name = label(item, names[i], 11, color);
+            name.setGravity(Gravity.CENTER);
+            bold(name);
+            nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+            if (i != selected) item.setOnClickListener(v -> icon.animate().scaleX(1.3f).scaleY(1.3f).setDuration(110)
+                    .withEndAction(() -> {
+                        if (index == 0) showContacts(); else if (index == 1) showGroups();
+                        else if (index == 2) showBoost(); else showSettings();
+                    }).start());
         }
-        holder.post(() -> {
-            android.view.ViewGroup.LayoutParams lp = glass.getLayoutParams();
-            lp.width = bar.getWidth() / 3;
-            glass.setLayoutParams(lp);
-            glass.setTranslationX(selected * lp.width);
+        // La barre est placée tout en bas, sous la liste et le bouton +.
+        p.post(() -> {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            p.addView(nav, lp);
         });
     }
 
@@ -1678,8 +1673,8 @@ public class MainActivity extends Activity {
             paint.setColor(color);
             paint.setStyle(Paint.Style.STROKE);
             setLayerType(LAYER_TYPE_SOFTWARE, null);
-            paint.setShadowLayer(3f, 0, 0, color);
-            paint.setStrokeWidth(2);
+            paint.setStrokeWidth(1.7f);
+            paint.setStrokeJoin(Paint.Join.ROUND);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
         }
@@ -1725,6 +1720,13 @@ public class MainActivity extends Activity {
                 case "reply": line(c,10,6,4,11); line(c,4,11,10,16); c.drawArc(0,11,20,29,270,90,false,paint); break;
                 case "gear": c.drawCircle(12,12,3,paint); c.drawCircle(12,12,7,paint); for (int k = 0; k < 8; k++) { double t = k * Math.PI / 4; line(c,12+7*(float)Math.cos(t),12+7*(float)Math.sin(t),12+10*(float)Math.cos(t),12+10*(float)Math.sin(t)); } break;
                 case "mic": c.drawRoundRect(9,3,15,14,3,3,paint); c.drawArc(5,6,19,18,0,180,false,paint); line(c,12,18,12,21); line(c,8,21,16,21); break;
+                case "nav_chat": { paint.setStyle(Paint.Style.FILL);
+                    c.drawRoundRect(2,3,22,18,7,7,paint);
+                    android.graphics.Path tail = new android.graphics.Path(); tail.moveTo(6,15); tail.lineTo(4,22); tail.lineTo(12,17); tail.close(); c.drawPath(tail,paint); break; }
+                case "nav_group": paint.setStyle(Paint.Style.FILL); c.drawCircle(9,8,4,paint); c.drawCircle(17,9,3,paint); c.drawArc(2,14,16,27,180,180,true,paint); c.drawArc(13,14,23,25,180,180,true,paint); break;
+                case "nav_boost": { paint.setStyle(Paint.Style.FILL);
+                    android.graphics.Path bolt = new android.graphics.Path(); bolt.moveTo(14,2); bolt.lineTo(4,14); bolt.lineTo(11,14); bolt.lineTo(10,22); bolt.lineTo(20,10); bolt.lineTo(13,10); bolt.close(); c.drawPath(bolt,paint); break; }
+                case "nav_gear": paint.setStrokeWidth(3.4f); c.drawCircle(12,12,6,paint); for (int k = 0; k < 8; k++) { double a = k * Math.PI / 4; line(c,12+7*(float)Math.cos(a),12+7*(float)Math.sin(a),12+9*(float)Math.cos(a),12+9*(float)Math.sin(a)); } break;
                 default: c.drawCircle(12, 12, 8, paint);
             }
         }
