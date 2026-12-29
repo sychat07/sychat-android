@@ -2476,8 +2476,13 @@ public class MainActivity extends Activity {
         setContentView(p);
         swipeLeft = swipeRight = null;
         if (slide != 0) {
-            p.setTranslationX(slide * getResources().getDisplayMetrics().widthPixels);
-            p.animate().translationX(0).setDuration(220).start();
+            // Ne pas faire entrer la nouvelle page depuis l'extérieur de l'écran :
+            // setContentView remplace déjà l'ancienne page, ce qui exposait le fond noir.
+            // Un fondu très court garde toute la surface couverte pendant le swipe.
+            p.setAlpha(0.82f);
+            p.setTranslationX(0);
+            p.animate().alpha(1f).setDuration(150)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             slide = 0;
         } else {
             p.setAlpha(0);
