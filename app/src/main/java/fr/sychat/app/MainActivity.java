@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
     static int ORANGE = 0xFF00E676;
     static boolean LIGHT;
     static int t(int c) {
-        if (!LIGHT) return c;
+        if (!LIGHT) return c == 0xFF141414 || c == 0xFF121214 ? 0xFF1F2935 : c == 0xFF1B1B1F ? 0xFF222D3A : c;
         switch (c) {
             case 0xFFEDEDED: return 0xFF161616;
             case 0xFF9A9AA2: case 0xFFB8B8C0: case 0xFFB8B8B8: case 0xFF999999: return 0xFF5F636B;
@@ -119,7 +119,8 @@ public class MainActivity extends Activity {
         String mode = ui_.getString("mode", ui_.getBoolean("light", false) ? "light" : "dark");
         LIGHT = mode.equals("light") || (mode.equals("system") && (getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES);
-        BG = LIGHT ? 0xFFFFFFFF : 0xFF000000;
+        BG = LIGHT ? 0xFFF1F2F5 : 0xFF17202A;
+        if (!ui_.getBoolean("skin2", false)) ui_.edit().putBoolean("skin2", true).putInt("accent", 0xFF2E9BEF).apply();
         DARK = t(0xFF141414); WHITE = t(0xFFEDEDED); CARD = t(0xFF121214); MUTED = t(0xFF9A9AA2);
         if (LIGHT) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         getWindow().setStatusBarColor(BG);
@@ -193,38 +194,24 @@ public class MainActivity extends Activity {
 
     private void header(LinearLayout p, int id) {
         publishKey();
-        // Header inspiré d'une messagerie minimaliste : profil, marque, recherche.
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(0, dp(2), 0, dp(14));
-        p.addView(head, new LinearLayout.LayoutParams(-1, dp(58)));
-        TextView myAvatar = avatar(myName == null ? "S" : myName);
-        photo(myAvatar, myPhoto);
-        myAvatar.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
-        myAvatar.setOnClickListener(v -> run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,code&id=eq." + me, null)), a -> {
-            if (a.length() > 0) showProfile(a.optJSONObject(0).optString("pseudo"), a.optJSONObject(0).optString("code"));
-        }));
-        myAvatar.setForeground(onlineDot());
-        head.addView(myAvatar);
         run(() -> new JSONArray(api("GET", "/rest/v1/profiles?select=pseudo,avatar&id=eq." + me, null)), a -> {
             JSONObject o = a.optJSONObject(0);
-            if (id != screen || o == null) return;
+            if (o == null) return;
             myName = o.optString("pseudo", "S");
             myPhoto = o.isNull("avatar") ? null : o.optString("avatar");
-            if (myPhoto == null && !myName.isEmpty()) myAvatar.setText(myName.substring(0, 1).toUpperCase());
-            photo(myAvatar, myPhoto);
         });
-        TextView brand = new TextView(this);
-        brand.setText("SyChat");
-        brand.setTextSize(21);
-        brand.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        brand.setTextColor(WHITE);
-        brand.setGravity(Gravity.CENTER_VERTICAL);
-        brand.setPadding(dp(18), 0, 0, 0);
-        head.addView(brand, new LinearLayout.LayoutParams(0, -1, 1));
-        IconView search = new IconView(this, "search", WHITE);
+        TextView brand = label(p, "SyChat", 23, WHITE);
+        bold(brand);
+        brand.setGravity(Gravity.START);
+        brand.setPadding(dp(6), dp(4), 0, dp(12));
+        TextView search = label(p, "Rechercher ou ajouter un contact", 15, 0xFF8A95A3);
+        search.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable pill = round(LIGHT ? 0xFFFFFFFF : 0xFF26313F);
+        pill.setCornerRadius(dp(24));
+        search.setBackground(pill);
+        search.setPadding(dp(18), 0, dp(18), 0);
+        search.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(46)));
         search.setOnClickListener(v -> addFriend());
-        head.addView(search, new LinearLayout.LayoutParams(dp(44), dp(44)));
     }
 
     private void showContacts() {
@@ -255,7 +242,7 @@ public class MainActivity extends Activity {
         TextView plus = new TextView(this);
         plus.setText("+");
         plus.setTextSize(38);
-        plus.setTextColor(0xFF07130F);
+        plus.setTextColor(0xFFFFFFFF);
         plus.setGravity(Gravity.CENTER);
         plus.setBackground(round(ORANGE));
         plus.setElevation(dp(5));
@@ -472,7 +459,8 @@ public class MainActivity extends Activity {
         int id = screen;
         ScrollView scroll = new ScrollView(this);
         scroll.addView(p);
-        outer.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+        outer.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        nav(outer, 3);
         LinearLayout profileHead = row(p);
         TextView profileBack = label(profileHead, "‹", 30, WHITE);
         profileBack.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -506,6 +494,25 @@ public class MainActivity extends Activity {
             showBubble(mine, o.optString("status_text"));
         });
         besideAvatar(big, mine);
+        LinearLayout actions = row(p);
+        String[][] acts = {{"image", "Photo"}, {"edit", "Modifier"}, {"gear", "Réglages"}};
+        for (int i = 0; i < 3; i++) {
+            int which = i;
+            TextView act = new TextView(this);
+            decorate(act, acts[i][0].equals("gear") ? "Paramètres" : acts[i][0].equals("image") ? "Photo" : "Modifier");
+            android.graphics.drawable.Drawable art = act.getCompoundDrawables()[0];
+            act.setCompoundDrawablesWithIntrinsicBounds(null, art, null, null);
+            act.setText(acts[i][1]);
+            act.setTextColor(WHITE);
+            act.setTextSize(12);
+            act.setGravity(Gravity.CENTER);
+            act.setPadding(0, dp(10), 0, dp(10));
+            act.setBackground(round(DARK));
+            act.setOnClickListener(v -> { if (which == 0) pick(false); else if (which == 1) penButton.performClick(); else showSettings(); });
+            LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(0, -2, 1);
+            actionLp.setMargins(dp(4), 0, dp(4), 0);
+            actions.addView(act, actionLp);
+        }
         TextView bioView = label(p, "", 14, t(0xFFB8B8C0));
         section(p, "badges du profil");
         LinearLayout badgeRow = column();
@@ -533,6 +540,7 @@ public class MainActivity extends Activity {
             }
         });
         IconView pen = new IconView(this, "edit", WHITE);
+        penButton = pen;
         pen.setBackground(round(DARK));
         LinearLayout.LayoutParams penPlace = new LinearLayout.LayoutParams(dp(44), dp(44));
         penPlace.rightMargin = dp(8);
@@ -1067,41 +1075,62 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void tabs(LinearLayout p, boolean groups) {
-        LinearLayout nav = new LinearLayout(this);
-        nav.setBackground(round(t(0xFF17191D)));
-        nav.setPadding(0, dp(6), 0, dp(4));
-        String[] names = {"Chats", "Groupes", "Boost", "Réglages"};
-        String[] icons = {"nav_chat", "nav_group", "nav_boost", "nav_gear"};
-        int selected = groups ? 1 : 0;
-        for (int i = 0; i < names.length; i++) {
+    private void tabs(LinearLayout p, boolean groups) { nav(p, groups ? 1 : 0); }
+
+    private View penButton;
+
+    /** Barre flottante en bas : la rubrique active est entourée. */
+
+    private void nav(LinearLayout p, int selected) {
+        LinearLayout bar = new LinearLayout(this);
+        GradientDrawable shell = round(LIGHT ? 0xFFFFFFFF : 0xFF202B38);
+        shell.setCornerRadius(dp(30));
+        shell.setStroke(1, 0x22888888);
+        bar.setBackground(shell);
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        String[] names = {"Chats", "Groupes", "Réglages", "Profil"};
+        String[] icons = {"nav_chat", "nav_group", "gear", null};
+        for (int i = 0; i < 4; i++) {
             int index = i;
-            int color = i == selected ? (LIGHT ? 0xFF3390EC : ORANGE) : 0xFF8A9099;
+            boolean on = i == selected;
+            int color = on ? ORANGE : LIGHT ? 0xFF222222 : 0xFFE8ECF1;
             LinearLayout item = column();
-            item.setGravity(Gravity.CENTER_HORIZONTAL);
-            View icon = new View(this);
-            IconView drawn = new IconView(this, icons[i], color);
-            drawn.layout(0, 0, dp(26), dp(26));
-            Bitmap image = Bitmap.createBitmap(dp(26), dp(26), Bitmap.Config.ARGB_8888);
-            drawn.draw(new Canvas(image));
-            android.graphics.drawable.Drawable picture = new android.graphics.drawable.BitmapDrawable(getResources(), image);
-            picture.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
-            icon.setBackground(picture);
+            item.setGravity(Gravity.CENTER);
+            if (on) {
+                GradientDrawable glow = round((ORANGE & 0x00FFFFFF) | 0x26000000);
+                glow.setCornerRadius(dp(26));
+                item.setBackground(glow);
+            }
+            View icon;
+            if (icons[i] == null) {
+                TextView face = avatar(myName == null ? "S" : myName);
+                photo(face, myPhoto);
+                face.setTextSize(11);
+                icon = face;
+            } else {
+                IconView drawn = new IconView(this, icons[i], color);
+                drawn.layout(0, 0, dp(26), dp(26));
+                Bitmap image = Bitmap.createBitmap(dp(26), dp(26), Bitmap.Config.ARGB_8888);
+                drawn.draw(new Canvas(image));
+                android.graphics.drawable.Drawable picture = new android.graphics.drawable.BitmapDrawable(getResources(), image);
+                picture.setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+                icon = new View(this);
+                icon.setBackground(picture);
+            }
             item.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
-            TextView name = label(item, names[i], 11, color);
+            TextView name = label(item, names[i], 12, color);
             name.setGravity(Gravity.CENTER);
             bold(name);
-            nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
-            if (i != selected) item.setOnClickListener(v -> icon.animate().scaleX(1.3f).scaleY(1.3f).setDuration(110)
-                    .withEndAction(() -> {
-                        if (index == 0) showContacts(); else if (index == 1) showGroups();
-                        else if (index == 2) showBoost(); else showSettings();
-                    }).start());
+            bar.addView(item, new LinearLayout.LayoutParams(0, dp(52), 1));
+            if (!on) item.setOnClickListener(v -> {
+                if (index == 0) showContacts(); else if (index == 1) showGroups();
+                else if (index == 2) showSettings(); else openMyProfile();
+            });
         }
-        // La barre est placée tout en bas, sous la liste et le bouton +.
         p.post(() -> {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            p.addView(nav, lp);
+            lp.setMargins(dp(10), dp(6), dp(10), dp(4));
+            p.addView(bar, lp);
         });
     }
 
@@ -1129,7 +1158,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(list);
         p.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        TextView plus = label(p, "+", 34, 0xFF07130F);
+        TextView plus = label(p, "+", 34, 0xFFFFFFFF);
         plus.setBackground(round(ORANGE));
         LinearLayout.LayoutParams plusLp = new LinearLayout.LayoutParams(dp(58), dp(58));
         plusLp.gravity = Gravity.END;
@@ -1260,7 +1289,8 @@ public class MainActivity extends Activity {
         LinearLayout p = column();
         ScrollView scroll = new ScrollView(this);
         scroll.addView(p);
-        outer.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+        outer.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        nav(outer, 2);
         back = this::openMyProfile;
         LinearLayout head = row(p);
         TextView backSettings = label(head, "‹", 30, WHITE);
@@ -1954,6 +1984,17 @@ public class MainActivity extends Activity {
         b.setTextSize(15);
         decorate(b, text);
         tile(b);
+        String[][] subs = {{"Boost", "Soutenir tes groupes"}, {"Couleurs", "Couleur principale"}, {"Thème", "Sombre, clair ou système"},
+            {"Fond de discussion", "Aperçu des fonds"}, {"Icône", "Sur l’écran d’accueil"}, {"Mon profil", "Photo, bio et statut"},
+            {"Bloqués", "Personnes bloquées"}, {"PIN", "Code de verrouillage"}, {"Empreinte", "Déverrouillage rapide"},
+            {"Captures", "Captures d’écran"}, {"Mise à jour", "Chercher une nouvelle version"}};
+        for (String[] sub : subs) if (text.startsWith(sub[0])) {
+            android.text.SpannableString two = new android.text.SpannableString(text + "\n" + sub[1]);
+            two.setSpan(new android.text.style.RelativeSizeSpan(.82f), text.length(), two.length(), 0);
+            two.setSpan(new android.text.style.ForegroundColorSpan(0xFF8A95A3), text.length(), two.length(), 0);
+            b.setText(two);
+            b.getLayoutParams().height = dp(66);
+        }
         if (text.startsWith("Déconnexion")) b.setTextColor(0xFFFF5A5F);
         b.setOnClickListener(v -> action.run());
     }
