@@ -248,6 +248,10 @@ public class MainActivity extends Activity {
         plus.setElevation(dp(5));
         ((android.graphics.drawable.GradientDrawable) plus.getBackground()).setShape(android.graphics.drawable.GradientDrawable.OVAL);
         bottom.addView(plus, new LinearLayout.LayoutParams(dp(58), dp(58)));
+        plus.setScaleX(0);
+        plus.setScaleY(0);
+        plus.animate().scaleX(1).scaleY(1).setStartDelay(150).setDuration(350)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(2.5f)).start();
         plus.setOnClickListener(v -> showQuickActions());
 
         poll = () -> run(() -> new JSONArray(api("POST", "/rest/v1/rpc/message_requests", new JSONObject())), r -> {
@@ -281,7 +285,10 @@ public class MainActivity extends Activity {
             if (contacts.length() == 0) {
                 LinearLayout empty = column();
                 empty.setGravity(Gravity.CENTER);
-                empty.setPadding(dp(24), dp(90), dp(24), dp(30));
+                empty.setPadding(dp(24), dp(50), dp(24), dp(30));
+                empty.addView(new EmptyArt(this), new LinearLayout.LayoutParams(-1, dp(160)));
+                empty.setAlpha(0);
+                empty.animate().alpha(1).setDuration(400).start();
                 label(empty, "Aucune conversation", 20, WHITE);
                 label(empty, "Ajoute tes amis pour commencer à discuter. Seuls tes contacts apparaîtront ici.", 14, 0xFF8994A3);
                 TextView add = label(empty, "Ajouter un contact  +", 15, ORANGE);
@@ -1122,12 +1129,23 @@ public class MainActivity extends Activity {
             name.setGravity(Gravity.CENTER);
             bold(name);
             bar.addView(item, new LinearLayout.LayoutParams(0, dp(52), 1));
+            if (on) {
+                icon.setScaleX(.4f);
+                icon.setScaleY(.4f);
+                icon.animate().scaleX(1).scaleY(1).setDuration(380)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
+            }
             if (!on) item.setOnClickListener(v -> {
+                slide = index > selected ? 1 : -1;
                 if (index == 0) showContacts(); else if (index == 1) showGroups();
                 else if (index == 2) showSettings(); else openMyProfile();
             });
         }
         p.post(() -> {
+            // Glisser le doigt change d'onglet : gauche = suivant, droite = précédent.
+            Runnable[] pages = {this::showContacts, this::showGroups, this::showSettings, this::openMyProfile};
+            swipeLeft = selected < 3 ? pages[selected + 1] : null;
+            swipeRight = selected > 0 ? pages[selected - 1] : null;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.setMargins(dp(10), dp(6), dp(10), dp(4));
             p.addView(bar, lp);
