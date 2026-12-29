@@ -13,7 +13,7 @@ import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
-/** Réponses, réactions, médias, style des groupes et Boosts. */
+/** Réponses, réactions, médias, style des groupes et Syras. */
 final class V20 {
     private static final String MARK = "\u2063";
     private final MainActivity a;
@@ -748,7 +748,7 @@ final class V20 {
         title.setTypeface(null, Typeface.BOLD);
         title.setSingleLine(true);
         String description = s.isNull("description") ? "" : s.optString("description");
-        String sub = (s.optInt("boosts") > 0 ? "" + s.optInt("boosts") + " Boosts  " : "") + description;
+        String sub = (s.optInt("boosts") > 0 ? "" + s.optInt("boosts") + " Syras  " : "") + description;
         if (!sub.isEmpty()) {
             TextView t = a.text(titles, sub, 12, MainActivity.t(0xFF9A9AA2));
             t.setSingleLine(true);
@@ -819,7 +819,7 @@ final class V20 {
     }
 
     void groupMenu(String group, Runnable done) {
-        String[] items = {"Nom", "Description", "Photo", "Bannière (10 Boosts)", "Tag du groupe"};
+        String[] items = {"Nom", "Description", "Photo", "Bannière (10 Syras)", "Tag du groupe"};
         new Menu(a).setTitle("Personnaliser le groupe").setItems(items, (d, w) -> {
             if (w == 0) ask("Nom", "30 caractères max", v -> { if (!v.isEmpty()) change("sychat_set_style", json("p_group", group, "p_name", v), done); });
             if (w == 1) ask("Description", "200 caractères max", v -> change("sychat_set_style", json("p_group", group, "p_description", v), done));
@@ -837,7 +837,7 @@ final class V20 {
 
     void boostMenu(String group, Runnable done) {
         a.run(() -> new JSONObject(a.rpc("sychat_boost_status", new JSONObject())), st ->
-                ask("Booster (" + (st.optBoolean("admin") ? "illimité" : st.optInt("balance") + " restants") + ")", "Nombre", v -> {
+                ask("Utiliser des Syras (" + (st.optBoolean("admin") ? "illimité" : st.optInt("balance") + " restants") + ")", "Nombre", v -> {
                     if (v.matches("[1-9][0-9]{0,3}")) change("sychat_boost_group", json("p_group", group, "p_n", Integer.parseInt(v)), done);
                     else a.toast("Nombre invalide");
                 }));
@@ -993,15 +993,15 @@ final class V20 {
                 }).show();
     }
 
-    // ---------- Boosts ----------
+    // ---------- Syras ----------
 
     private static final String PAYPAL = "https://paypal.me/Skyrez64";
 
-    /** Onglet Boost : solde, abonnement et achat. */
+    /** Onglet Syra : solde, abonnement et achat. */
     void boostPage(LinearLayout p, int screen) {
         TextView balance = a.text(p, "Chargement…", 30, MainActivity.t(0xFFEDEDED));
         TextView status = a.text(p, "", 14, MainActivity.t(0xFF9A9AA2));
-        a.text(p, "\n1. Indique l’ID du compte à booster\n2. Paie avec PayPal et écris cet ID dans le message du paiement\n3. L’administrateur vérifie puis active (2 Boosts par mois)\n", 14, MainActivity.t(0xFFEDEDED));
+        a.text(p, "\n1. Indique l’ID du compte concerné\n2. Paie avec PayPal et écris cet ID dans le message du paiement\n3. L’administrateur vérifie puis active (2 Syras par mois)\n", 14, MainActivity.t(0xFFEDEDED));
         EditText code = new EditText(a);
         code.setHint("Ton ID SyChat");
         code.setHintTextColor(0xFF777777);
@@ -1015,7 +1015,7 @@ final class V20 {
         a.run(() -> new JSONObject(a.rpc("sychat_boost_status", new JSONObject())), s -> {
             if (screen != a.screen) return;
             price[0] = s.optString("price");
-            balance.setText("" + (s.optBoolean("admin") ? "Boosts illimités" : s.optInt("balance") + " Boosts restants"));
+            balance.setText("" + (s.optBoolean("admin") ? "Syras illimités" : s.optInt("balance") + " Syras restants"));
             status.setText((s.isNull("expires") ? "Aucun abonnement actif" : "Abonnement actif jusqu’au " + s.optString("expires"))
                     + " · " + price[0] + "/mois");
             pay.setText("Acheter avec PayPal (" + price[0] + ")");
@@ -1074,17 +1074,17 @@ final class V20 {
     }
 
     void adminUser(String user) {
-        String[] items = {"Voir l’abonnement", "Activer ou prolonger (mois)", "Arrêter l’abonnement", "Ajouter ou retirer des Boosts"};
-        new Menu(a).setTitle("Boosts").setItems(items, (d, w) -> {
+        String[] items = {"Voir l’abonnement", "Activer ou prolonger (mois)", "Arrêter l’abonnement", "Ajouter ou retirer des Syras"};
+        new Menu(a).setTitle("Syras").setItems(items, (d, w) -> {
             if (w == 0) a.run(() -> new JSONObject(a.rpc("sychat_boost_status", json("p_user", user))), s ->
-                    a.toast("Boosts : " + s.optInt("balance") + (s.isNull("expires") ? " (pas d’abonnement)" : " (jusqu’au " + s.optString("expires") + ")")));
+                    a.toast("Syras : " + s.optInt("balance") + (s.isNull("expires") ? " (pas d’abonnement)" : " (jusqu’au " + s.optString("expires") + ")")));
             if (w == 1) ask("Durée en mois", "1", v -> {
                 if (v.matches("[1-9][0-9]?")) change("sychat_admin_boost", json("p_user", user, "p_months", Integer.parseInt(v), "p_delta", 0), () -> { });
                 else a.toast("Nombre invalide");
             });
             if (w == 2) a.confirm("Arrêter l’abonnement ?", () ->
                     change("sychat_admin_boost", json("p_user", user, "p_months", 0, "p_delta", 0), () -> { }));
-            if (w == 3) ask("Boosts à ajouter (ex : 5 ou -5)", "5", v -> {
+            if (w == 3) ask("Syras à ajouter (ex : 5 ou -5)", "5", v -> {
                 if (v.matches("-?[0-9]{1,4}")) change("sychat_admin_boost", json("p_user", user, "p_months", JSONObject.NULL, "p_delta", Integer.parseInt(v)), () -> { });
                 else a.toast("Nombre invalide");
             });

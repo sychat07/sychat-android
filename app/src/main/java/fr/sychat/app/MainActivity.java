@@ -901,8 +901,8 @@ public class MainActivity extends Activity {
         section(p, "Gestion");
         entry(p, tileIcon("group"), "Utilisateurs", "Profils, rôles et badges", this::showAdminUsers);
         entry(p, tileIcon("flag"), "Signalements", "Lire et traiter les alertes", () -> showAdminReports(true));
-        entry(p, tileIcon("group"), "Boosts", "Modifier le prix mensuel", v20::editPrice);
-        entry(p, tileIcon("flag"), "Demandes de Boost", "Paiements à vérifier et activer", this::showBoostRequests);
+        entry(p, tileIcon("group"), "Syras", "Modifier le prix mensuel", v20::editPrice);
+        entry(p, tileIcon("flag"), "Demandes Syra+", "Paiements à vérifier et activer", this::showBoostRequests);
         // La base refuse de toute façon les données aux non-administrateurs.
         run(() -> new JSONArray(api("GET", "/rest/v1/user_roles?select=role&user_id=eq." + me, null)), roles -> {
             boolean admin = false;
@@ -973,8 +973,8 @@ public class MainActivity extends Activity {
             }
         }
 
-        section(p, "Boosts");
-        button(p, "Abonnement et Boosts", CARD).setOnClickListener(v -> v20.adminUser(uid));
+        section(p, "Syras");
+        button(p, "Abonnement et Syras", CARD).setOnClickListener(v -> v20.adminUser(uid));
 
         section(p, "Badges");
         LinearLayout list = column();
@@ -1191,12 +1191,12 @@ public class MainActivity extends Activity {
     private void showBoost() {
         if (locked) return;
         peer = null;
-        LinearLayout p = adminPage("SyChat Boost", this::showContacts);
+        LinearLayout p = adminPage("SyChat Syra", this::showContacts);
         v20.boostPage(p, screen);
     }
 
     private void showBoostRequests() {
-        LinearLayout p = adminPage("Demandes de Boost", this::showAdminPanel);
+        LinearLayout p = adminPage("Demandes Syra+", this::showAdminPanel);
         v20.requests(p, screen, this::showBoostRequests);
     }
 
@@ -1360,7 +1360,7 @@ public class MainActivity extends Activity {
         p.addView(face, size);
         label(p, myName == null ? "" : myName, 21, WHITE).setGravity(Gravity.CENTER);
         label(p, "en ligne", 14, MUTED).setGravity(Gravity.CENTER);
-        option(p, "Boost", this::showBoost);
+        option(p, "Syra", this::showBoost);
         section(p, "personnalisation");
         option(p, "Couleurs", this::showThemeSettings);
         option(p, "Thème", () -> new V20.Menu(this).setTitle("Thème")
@@ -1908,8 +1908,8 @@ public class MainActivity extends Activity {
         Consumer<View> groupOptions = anchor -> {
             boolean manage = v20.info.optBoolean("manage");
             String leave = owner ? "Supprimer le groupe" : "Quitter le groupe";
-            String[] choices = manage ? new String[] {"Copier le code " + g.optString("code"), leave, "Booster le groupe", "Personnaliser"}
-                    : new String[] {"Copier le code " + g.optString("code"), leave, "Booster le groupe"};
+            String[] choices = manage ? new String[] {"Copier le code " + g.optString("code"), leave, "Soutenir le groupe avec des Syras", "Personnaliser"}
+                    : new String[] {"Copier le code " + g.optString("code"), leave, "Soutenir le groupe avec des Syras"};
             new V20.Menu(this).setTitle("Groupe").setItems(choices, (d, w) -> {
                 if (w == 0) {
                     getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Code", g.optString("code")));
@@ -2017,7 +2017,7 @@ public class MainActivity extends Activity {
     void decorate(TextView view, String label) {
         String[][] map = {{"Supprimer", "trash"}, {"Quitter", "exit"}, {"Déconnexion", "exit"}, {"Bloqu", "lock"}, {"Signaler", "flag"},
             {"Copier", "copy"}, {"Modifier", "edit"}, {"Statut", "edit"}, {"Bio", "edit"}, {"Pseudo", "user"}, {"Nom", "edit"},
-            {"Description", "edit"}, {"Photo", "image"}, {"Bannière", "image"}, {"Boost", "bolt"}, {"Couleurs", "palette"},
+            {"Description", "edit"}, {"Photo", "image"}, {"Bannière", "image"}, {"Syra", "bolt"}, {"Couleurs", "palette"},
             {"Personnaliser", "palette"}, {"Tag", "palette"}, {"Thème", "moon"}, {"Sombre", "moon"}, {"Clair", "sun"},
             {"Système", "app"}, {"Notif", "bell"}, {"Icône", "app"}, {"Mon profil", "user"}, {"Membre", "user"},
             {"PIN", "lock"}, {"Vocal", "mic"}, {"Fond", "image"}, {"Captures", "image"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
@@ -2042,7 +2042,7 @@ public class MainActivity extends Activity {
         b.setTextSize(15);
         decorate(b, text);
         tile(b);
-        String[][] subs = {{"Boost", "Soutenir tes groupes"}, {"Couleurs", "Couleur principale"}, {"Thème", "Sombre, clair ou système"},
+        String[][] subs = {{"Syra", "Soutenir tes groupes"}, {"Couleurs", "Couleur principale"}, {"Thème", "Sombre, clair ou système"},
             {"Fond de discussion", "Aperçu des fonds"}, {"Icône", "Sur l’écran d’accueil"}, {"Mon profil", "Photo, bio et statut"},
             {"Bloqués", "Personnes bloquées"}, {"PIN", "Code de verrouillage"}, {"Empreinte", "Déverrouillage rapide"},
             {"Captures", "Captures d’écran"}, {"Mise à jour", "Chercher une nouvelle version"}};
@@ -2473,25 +2473,52 @@ public class MainActivity extends Activity {
         p.setBackgroundColor(pageColor);
         getWindow().setStatusBarColor(pageColor);
         getWindow().setNavigationBarColor(pageColor);
-        setContentView(p);
-        swipeLeft = swipeRight = null;
+        // Pour les onglets, conserver une image de l'écran précédent au-dessus
+        // du nouvel écran puis la faire disparaître : aucun frame vide/noir entre les deux.
+        android.graphics.Bitmap previousFrame = null;
         if (slide != 0) {
-            // Ne pas faire entrer la nouvelle page depuis l'extérieur de l'écran :
-            // setContentView remplace déjà l'ancienne page, ce qui exposait le fond noir.
-            // Un fondu très court garde toute la surface couverte pendant le swipe.
-            p.setAlpha(0.82f);
-            p.setTranslationX(0);
-            p.animate().alpha(1f).setDuration(150)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            slide = 0;
-        } else {
-            p.setAlpha(0);
-            p.setTranslationY(dp(28));
-            p.setScaleX(.97f);
-            p.setScaleY(.97f);
-            p.animate().alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(240)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+            try {
+                android.view.View content = getWindow().getDecorView().findViewById(android.R.id.content);
+                if (content instanceof android.view.ViewGroup) {
+                    android.view.View old = ((android.view.ViewGroup) content).getChildCount() > 0
+                            ? ((android.view.ViewGroup) content).getChildAt(0) : null;
+                    if (old != null && old.getWidth() > 0 && old.getHeight() > 0) {
+                        previousFrame = android.graphics.Bitmap.createBitmap(old.getWidth(), old.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                        old.draw(new android.graphics.Canvas(previousFrame));
+                    }
+                }
+            } catch (Throwable ignored) { previousFrame = null; }
         }
+        swipeLeft = swipeRight = null;
+        if (previousFrame != null) {
+            android.widget.FrameLayout transitionRoot = new android.widget.FrameLayout(this);
+            transitionRoot.setBackgroundColor(pageColor);
+            transitionRoot.addView(p, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            android.widget.ImageView previous = new android.widget.ImageView(this);
+            previous.setImageBitmap(previousFrame);
+            previous.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+            transitionRoot.addView(previous, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            setContentView(transitionRoot);
+            final android.graphics.Bitmap frameToRelease = previousFrame;
+            previous.animate().alpha(0f).setDuration(190)
+                    .setInterpolator(new android.view.animation.LinearInterpolator())
+                    .withEndAction(() -> {
+                        transitionRoot.removeView(previous);
+                        previous.setImageDrawable(null);
+                        frameToRelease.recycle();
+                    }).start();
+        } else {
+            setContentView(p);
+            if (slide == 0) {
+                p.setAlpha(0);
+                p.setTranslationY(dp(28));
+                p.setScaleX(.97f);
+                p.setScaleY(.97f);
+                p.animate().alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(240)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+            }
+        }
+        slide = 0;
         return p;
     }
 

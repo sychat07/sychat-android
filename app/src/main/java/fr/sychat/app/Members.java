@@ -203,7 +203,7 @@ final class Members {
             grid.addView(dot, at);
         }
         style.setOnClickListener(v -> new V20.Menu(a).setTitle("Style de rôle")
-                .setItems(new String[] {"Solide", "Dégradé (3 Boosts)"}, (x, w) -> { gradient[0] = w == 1; refresh.run(); }).show());
+                .setItems(new String[] {"Solide", "Dégradé (3 Syras)"}, (x, w) -> { gradient[0] = w == 1; refresh.run(); }).show());
         first.setOnClickListener(v -> a.v20.brush(pick[0], c -> { pick[0] = c; refresh.run(); }));
         second.setOnClickListener(v -> a.v20.brush(pick[1], c -> { pick[1] = c; refresh.run(); }));
         TextView save = card(a, box, "Enregistrer", 0xFFFFFFFF);
