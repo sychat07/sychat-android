@@ -319,6 +319,11 @@ public class MainActivity extends Activity {
                 LinearLayout texts = column();
                 texts.setPadding(dp(14), 0, 0, 0);
                 nameLine(texts, friend, name, 16, false);
+                TextView last = label(texts, "", 14, MUTED);
+                last.setGravity(Gravity.START);
+                last.setSingleLine();
+                last.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                lastMessage(last, friend);
                 TextView state = statusLine(texts, friend);
                 state.setGravity(Gravity.START);
                 dot(state, face);
@@ -622,10 +627,9 @@ public class MainActivity extends Activity {
         back = previous;
         LinearLayout head = row(p);
         IconView arrow = new IconView(this, "back", WHITE);
-        arrow.setBackground(round(CARD));
         arrow.setOnClickListener(v -> previous.run());
         head.addView(arrow, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView t = label(head, title, 22, WHITE);
+        TextView t = label(head, title, 20, WHITE);
         bold(t);
         t.setPadding(dp(14), 0, 0, 0);
         LinearLayout content = column();
@@ -1268,6 +1272,15 @@ public class MainActivity extends Activity {
         backSettings.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         backSettings.setOnClickListener(v -> openMyProfile());
         label(head, "Paramètres", 25, WHITE).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        TextView face = avatar(myName == null ? "S" : myName);
+        photo(face, myPhoto);
+        face.setForeground(onlineDot());
+        face.setOnClickListener(v -> openMyProfile());
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(96), dp(96));
+        size.gravity = Gravity.CENTER_HORIZONTAL;
+        p.addView(face, size);
+        label(p, myName == null ? "" : myName, 21, WHITE).setGravity(Gravity.CENTER);
+        label(p, "en ligne", 14, MUTED).setGravity(Gravity.CENTER);
         option(p, "Boost", this::showBoost);
         section(p, "personnalisation");
         option(p, "Couleurs", this::showThemeSettings);
@@ -1426,6 +1439,47 @@ public class MainActivity extends Activity {
         bubble.setScaleY(.3f);
         bubble.animate().scaleX(1).scaleY(1).setDuration(320)
                 .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+    }
+
+    /** Dernier message et heure, sans montrer ce qui a été supprimé ou effacé. */
+    private void lastMessage(TextView view, String friend) {
+        run(() -> {
+            JSONArray m = new JSONArray(api("GET", "/rest/v1/messages?select=id,sender_id,recipient_id,content,created_at&order=id.desc&limit=1&or=(and(sender_id.eq."
+                    + me + ",recipient_id.eq." + friend + "),and(sender_id.eq." + friend + ",recipient_id.eq." + me + "))", null));
+            if (m.length() == 0) return "";
+            JSONObject o = m.getJSONObject(0);
+            JSONArray hidden = new JSONArray(api("GET", "/rest/v1/conversation_hidden?select=hidden_at&user_id=eq." + me + "&other_user_id=eq." + friend, null));
+            java.time.OffsetDateTime at = java.time.OffsetDateTime.parse(o.getString("created_at"));
+            if (hidden.length() > 0 && !at.isAfter(java.time.OffsetDateTime.parse(hidden.getJSONObject(0).getString("hidden_at")))) return "";
+            String conv = me.compareTo(friend) < 0 ? "p_" + me + "_" + friend : "p_" + friend + "_" + me;
+            JSONArray edits = new JSONArray(rpc("sychat_edits_of", new JSONObject().put("p_conv", conv)));
+            String content = o.getString("content");
+            for (int i = 0; i < edits.length(); i++) {
+                JSONObject e = edits.getJSONObject(i);
+                if (!e.optString("msg").equals(o.optString("id"))) continue;
+                boolean own = e.optString("user").equals(o.optString("sender_id"));
+                if (e.optBoolean("deleted") && (own || e.optBoolean("manager"))) { content = "Message supprimé"; break; }
+                if (own && !e.optBoolean("deleted")) content = e.optString("content");
+            }
+            return at.atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    + "  " + (o.optString("sender_id").equals(me) ? "Toi : " : "") + v20.preview(content);
+        }, text -> view.setText(text));
+    }
+
+    /** Icône blanche dans un carré de couleur. */
+    private void tile(Button b) {
+        android.graphics.drawable.Drawable icon = b.getCompoundDrawables()[0];
+        if (icon == null) return;
+        int[] colors = {0xFF3390EC, 0xFFF5A623, 0xFF4FAE4E, 0xFFE5534B, 0xFF8E6CEF, 0xFF26A6B5};
+        Bitmap image = Bitmap.createBitmap(dp(32), dp(32), Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(image);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(colors[Math.abs(b.getText().toString().split(" ")[0].hashCode()) % colors.length]);
+        canvas.drawRoundRect(0, 0, dp(32), dp(32), dp(9), dp(9), paint);
+        icon.setBounds(dp(5), dp(5), dp(27), dp(27));
+        icon.setColorFilter(0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN);
+        icon.draw(canvas);
+        b.setCompoundDrawablesWithIntrinsicBounds(new android.graphics.drawable.BitmapDrawable(getResources(), image), null, null, null);
     }
 
     private void showThemeSettings() {
@@ -1846,6 +1900,7 @@ public class MainActivity extends Activity {
         b.setPadding(dp(18), 0, dp(16), 0);
         b.setTextSize(15);
         decorate(b, text);
+        tile(b);
         if (text.startsWith("Déconnexion")) b.setTextColor(0xFFFF5A5F);
         b.setOnClickListener(v -> action.run());
     }
@@ -2327,7 +2382,11 @@ public class MainActivity extends Activity {
         e.setTextColor(WHITE);
         e.setTextSize(16);
         e.setInputType(type);
-        e.setBackground(round(DARK));
+        GradientDrawable outline = round(0x00000000);
+        outline.setCornerRadius(dp(12));
+        outline.setStroke(dp(1), t(0xFF353535) == 0xFF353535 ? 0xFF3A3F45 : 0xFFC9CDD3);
+        e.setBackground(outline);
+        e.setOnFocusChangeListener((v, on) -> outline.setStroke(dp(on ? 2 : 1), on ? (LIGHT ? 0xFF3390EC : ORANGE) : 0xFF7A8088));
         e.setPadding(dp(18), dp(14), dp(18), dp(14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(10);
