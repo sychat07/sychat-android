@@ -1278,6 +1278,8 @@ public class MainActivity extends Activity {
                 ui_.edit().putString("mode", new String[] {"dark", "light", "system"}[w]).apply();
                 recreate();
             }).show());
+        option(p, "Fond de discussion", () -> new V20.Menu(this).setTitle("Fond de discussion")
+            .setItems(Wallpaper.NAMES, (d, w) -> { ui_.edit().putInt("wall", w).apply(); toast(Wallpaper.NAMES[w]); }).show());
         option(p, "Notifications", () -> {
             ui_.edit().putBoolean("notif", !ui_.getBoolean("notif", true)).apply();
             toast(ui_.getBoolean("notif", true) ? "Notifications activées" : "Notifications désactivées");
@@ -1825,7 +1827,7 @@ public class MainActivity extends Activity {
             {"Description", "edit"}, {"Photo", "image"}, {"Bannière", "image"}, {"Boost", "bolt"}, {"Couleurs", "palette"},
             {"Personnaliser", "palette"}, {"Tag", "palette"}, {"Thème", "moon"}, {"Sombre", "moon"}, {"Clair", "sun"},
             {"Système", "app"}, {"Notif", "bell"}, {"Icône", "app"}, {"Mon profil", "user"}, {"Membre", "user"},
-            {"PIN", "lock"}, {"Vocal", "mic"}, {"Captures", "image"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
+            {"PIN", "lock"}, {"Vocal", "mic"}, {"Fond", "image"}, {"Captures", "image"}, {"Empreinte", "print"}, {"Mise", "update"}, {"Paramètres", "gear"}, {"Réponse", "reply"}, {"Répondre", "reply"}};
         for (String[] entry : map) {
             if (!label.startsWith(entry[0])) continue;
             IconView icon = new IconView(this, entry[1], entry[1].equals("trash") || label.startsWith("Déconnexion") ? 0xFFFF5A5F : WHITE);
@@ -1837,6 +1839,8 @@ public class MainActivity extends Activity {
             return;
         }
     }
+
+    int wallpaper() { return ui_.getInt("wall", 0); }
 
     private void option(LinearLayout p, String text, Runnable action) {
         Button b = button(p, text, DARK);

@@ -104,6 +104,32 @@ final class V20 {
         LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(a.dp(48), a.dp(48));
         place.rightMargin = a.dp(8);
         bar.addView(mic, 1, place);
+        bar.post(() -> {
+            ((View) bar.getParent()).setBackground(new Wallpaper(a.wallpaper(), a.getResources().getDisplayMetrics().density));
+            android.graphics.drawable.GradientDrawable pill = a.round(MainActivity.LIGHT ? 0xFFFFFFFF : 0xFF212A33);
+            pill.setCornerRadius(a.dp(24));
+            field.setBackground(pill);
+            // Micro tant que le champ est vide, envoi dès qu'on écrit.
+            View send = bar.getChildAt(bar.getChildCount() - 1);
+            send.setBackground(micShape(false));
+            ((android.graphics.drawable.GradientDrawable) send.getBackground()).setColor(MainActivity.ORANGE);
+            bar.removeView(mic);
+            bar.addView(mic);
+            Runnable swap = () -> {
+                boolean empty = field.getText().length() == 0;
+                mic.setVisibility(empty ? View.VISIBLE : View.GONE);
+                send.setVisibility(empty ? View.GONE : View.VISIBLE);
+            };
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int x, int y, int z) { }
+                public void onTextChanged(CharSequence s, int x, int y, int z) { swap.run(); }
+                public void afterTextChanged(android.text.Editable e) { }
+            });
+            place.rightMargin = 0;
+            place.leftMargin = a.dp(8);
+            mic.setLayoutParams(place);
+            swap.run();
+        });
         mic.setOnClickListener(x -> { if (recorder == null) startVoice(mic); else stopVoice(true); });
         plus.setOnClickListener(v -> {
             a.picking = true;
@@ -160,7 +186,10 @@ final class V20 {
         String shownText = content;
         JSONObject meta = meta(content);
         LinearLayout box = a.column();
-        box.setBackground(a.round(own ? MainActivity.ORANGE : MainActivity.t(0xFF141414)));
+        android.graphics.drawable.GradientDrawable skin = a.round(own ? MainActivity.ORANGE : MainActivity.LIGHT ? 0xFFFFFFFF : 0xFF212A33);
+        float big = a.dp(18), tail = a.dp(3);
+        skin.setCornerRadii(new float[] {big, big, big, big, own ? tail : big, own ? tail : big, own ? big : tail, own ? big : tail});
+        box.setBackground(skin);
         box.setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9));
         int color = own ? 0xFF000000 : MainActivity.t(0xFFEDEDED);
         if (meta.has("q")) line(box, "↪ " + meta.optString("a") + " : " + meta.optString("q"), 12, color).setAlpha(.7f);
@@ -182,7 +211,15 @@ final class V20 {
                     .atZoneSameInstant(java.time.ZoneId.systemDefault())
                     .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
         } catch (Exception ignored) { }
-        line(box, body(shownText) + "   " + time + (edited && !deleted ? " · modifié" : ""), 16, color);
+        line(box, body(shownText), 16, color);
+        TextView stamp = new TextView(a);
+        stamp.setText((edited && !deleted ? "modifié " : "") + time);
+        stamp.setTextSize(11);
+        stamp.setTextColor(color);
+        stamp.setAlpha(.55f);
+        LinearLayout.LayoutParams corner = new LinearLayout.LayoutParams(-2, -2);
+        corner.gravity = Gravity.END;
+        box.addView(stamp, corner);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.gravity = own ? Gravity.END : Gravity.START;
         lp.topMargin = a.dp(6);
