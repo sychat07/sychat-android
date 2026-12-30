@@ -1193,7 +1193,7 @@ public class MainActivity extends Activity {
             @Override public boolean onPreDraw() {
                 p.getViewTreeObserver().removeOnPreDrawListener(this);
             // Glisser le doigt change d'onglet : gauche = suivant, droite = précédent.
-            Runnable[] pages = {this::showContacts, this::showGroups, this::showSettings, this::openMyProfile};
+            Runnable[] pages = {MainActivity.this::showContacts, MainActivity.this::showGroups, MainActivity.this::showSettings, MainActivity.this::openMyProfile};
             swipeLeft = selected < 3 ? pages[selected + 1] : null;
             swipeRight = selected > 0 ? pages[selected - 1] : null;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
