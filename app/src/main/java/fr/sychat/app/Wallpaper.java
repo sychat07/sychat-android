@@ -25,6 +25,7 @@ final class Wallpaper extends Drawable {
             return;
         }
         paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFF000000); // sinon la transparence des motifs efface le dégradé
         paint.setShader(new LinearGradient(0, 0, b.width(), b.height(), (MainActivity.LIGHT ? LIGHT : DARK)[style], null, Shader.TileMode.CLAMP));
         c.drawRect(b, paint);
         paint.setShader(null);

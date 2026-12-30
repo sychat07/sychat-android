@@ -33,6 +33,19 @@ final class Members {
         line(a, list, "Membres · " + members.length(), 20, MainActivity.t(0xFFEDEDED));
         if (manage) card(a, list, "Rôles  ·  " + roles.length() + "                ›", MainActivity.t(0xFFEDEDED))
                 .setOnClickListener(v -> { d.dismiss(); roleList(a, group, roles); });
+        if (manage) a.run(() -> new JSONArray(a.rpc("sychat_join_list", new JSONObject().put("p_group", group))), asks -> {
+            for (int i = 0; i < asks.length(); i++) {
+                JSONObject ask = asks.optJSONObject(i);
+                TextView row = card(a, list, ask.optString("pseudo") + " veut rejoindre  ›", 0xFF2E9BEF);
+                list.removeView(row);
+                list.addView(row, 1);
+                row.setOnClickListener(v -> new V20.Menu(a).setTitle(ask.optString("pseudo"))
+                        .setItems(new String[] {"Accepter", "Refuser"}, (x, w) -> {
+                            d.dismiss();
+                            change(a, group, "sychat_join_answer", "p_user", ask.optString("id"), "p_ok", w == 0);
+                        }).show());
+            }
+        });
         // -2 : propriétaire, puis chaque rôle, puis les membres sans rôle.
         for (int r = -1; r <= roles.length(); r++) {
             JSONObject role = r >= 0 && r < roles.length() ? roles.optJSONObject(r) : null;

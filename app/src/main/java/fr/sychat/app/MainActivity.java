@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     boolean picking;
     private boolean pickingBanner;
     V20 v20;
-    private String friendPhoto;
+    String friendPhoto;
     private Runnable back;
     private final ExecutorService net = Executors.newFixedThreadPool(4);
     /** Dernières réponses, affichées tout de suite pendant qu'on actualise. */
@@ -200,9 +200,17 @@ public class MainActivity extends Activity {
             myName = o.optString("pseudo", "S");
             myPhoto = o.isNull("avatar") ? null : o.optString("avatar");
         });
-        TextView brand = label(p, "SyChat", 23, WHITE);
+        LinearLayout top = row(p);
+        TextView brand = label(top, "SyChat", 23, WHITE);
         bold(brand);
         brand.setGravity(Gravity.START);
+        brand.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        TextView more = label(top, "⋮", 26, WHITE);
+        more.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(44)));
+        more.setOnClickListener(v -> Search.menu(this,
+            new String[] {LIGHT ? "Sombre" : "Clair", "Membre à ajouter", "Nouveau groupe", "Paramètres"},
+            new Runnable[] {() -> { ui_.edit().putString("mode", LIGHT ? "dark" : "light").apply(); recreate(); },
+                this::addFriend, this::createGroup, this::showSettings}));
         brand.setPadding(dp(6), dp(4), 0, dp(12));
         TextView search = label(p, "Rechercher ou ajouter un contact", 15, 0xFF8A95A3);
         search.setGravity(Gravity.CENTER_VERTICAL);
@@ -211,7 +219,7 @@ public class MainActivity extends Activity {
         search.setBackground(pill);
         search.setPadding(dp(18), 0, dp(18), 0);
         search.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(46)));
-        search.setOnClickListener(v -> addFriend());
+        search.setOnClickListener(v -> Search.open(this));
     }
 
     private void showContacts() {
@@ -372,7 +380,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void addFriend() {
+    void addFriend() {
         EditText code = new EditText(this);
         code.setHint("ID Sychat de ton ami");
         new Popup(this).setTitle("Nouvelle discussion").setView(code)
@@ -1200,7 +1208,7 @@ public class MainActivity extends Activity {
         v20.requests(p, screen, this::showBoostRequests);
     }
 
-    private void showGroups() {
+    void showGroups() {
         if (locked) return;
         peer = null;
         LinearLayout p = page();
@@ -1256,10 +1264,24 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Pastille « changer la photo » en bas à droite. */
+    private android.graphics.drawable.Drawable cameraBadge() {
+        int size = dp(96);
+        Bitmap image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(image);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(0xFF2E9BEF);
+        c.drawCircle(size - dp(16), size - dp(16), dp(15), paint);
+        c.translate(size - dp(25), size - dp(25));
+        c.scale(dp(18) / 24f, dp(18) / 24f);
+        Icons.draw(c, "image", 0xFFFFFFFF);
+        return new android.graphics.drawable.BitmapDrawable(getResources(), image);
+    }
+
     private void showQuickActions() {
         Dialog dialog = new Dialog(this);
         LinearLayout sheet = column();
-        sheet.setBackground(round(t(0xFF1B1B1B)));
+        sheet.setBackground(round(LIGHT ? 0xFFF1F2F5 : 0xFF17202A));
         sheet.setPadding(dp(22), dp(18), dp(22), dp(24));
         LinearLayout titleRow = row(sheet);
         TextView title = label(titleRow, "Démarrer une conversation", 21, WHITE);
@@ -1292,20 +1314,26 @@ public class MainActivity extends Activity {
     private void quickAction(LinearLayout parent, String glyph, String title, String subtitle, Runnable action) {
         LinearLayout item = new LinearLayout(this);
         item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setPadding(0, dp(13), 0, dp(13));
-        parent.addView(item, new LinearLayout.LayoutParams(-1, -2));
-        IconView icon = new IconView(this, glyph, WHITE);
-        icon.setBackground(round(t(0xFF292929)));
-        item.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        item.setPadding(dp(14), dp(10), dp(14), dp(10));
+        item.setBackground(round(LIGHT ? 0xFFFFFFFF : 0xFF202B38));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(8);
+        parent.addView(item, lp);
+        int tint = glyph.equals("message") ? 0xFF2E9BEF : glyph.equals("group") ? 0xFF4FAE4E : glyph.equals("join") ? 0xFFF5A623 : 0xFF8E6CEF;
+        IconView icon = new IconView(this, glyph, 0xFFFFFFFF);
+        GradientDrawable square = round(tint);
+        square.setCornerRadius(dp(12));
+        icon.setBackground(square);
+        item.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout info = column();
         info.setPadding(dp(16), 0, 0, 0);
         label(info, title, 16, WHITE).setGravity(Gravity.START);
-        label(info, subtitle, 12, t(0xFF999999)).setGravity(Gravity.START);
+        label(info, subtitle, 12, 0xFF8A95A3).setGravity(Gravity.START);
         item.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         item.setOnClickListener(v -> action.run());
-        View divider = new View(this);
-        divider.setBackgroundColor(t(0xFF353535));
-        parent.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
+        item.setAlpha(0);
+        item.setTranslationY(dp(40));
+        item.animate().alpha(1).translationY(0).setStartDelay(parent.getChildCount() * 40L).setDuration(260).start();
     }
 
     private void showInvite() {
@@ -1353,8 +1381,8 @@ public class MainActivity extends Activity {
         label(head, "Paramètres", 25, WHITE).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         TextView face = avatar(myName == null ? "S" : myName);
         photo(face, myPhoto);
-        face.setForeground(onlineDot());
-        face.setOnClickListener(v -> openMyProfile());
+        face.setForeground(cameraBadge());
+        face.setOnClickListener(v -> pick(false));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(96), dp(96));
         size.gravity = Gravity.CENTER_HORIZONTAL;
         p.addView(face, size);
@@ -1807,7 +1835,7 @@ public class MainActivity extends Activity {
             super(context);
             this.kind = kind;
             // En thème clair : icônes noires (la corbeille reste rouge).
-            if (LIGHT && color != 0xFFFF5A5F) color = 0xFF111111;
+            if (LIGHT && color != 0xFFFF5A5F && color != 0xFFFFFFFF) color = 0xFF111111;
             paint.setColor(color);
             paint.setStyle(Paint.Style.STROKE);
             setLayerType(LAYER_TYPE_SOFTWARE, null);
@@ -1891,7 +1919,7 @@ public class MainActivity extends Activity {
         run(() -> rpc("create_group", new JSONObject().put("p_name", name).put("p_public", open)), x -> showGroups());
     }
 
-    private void showGroup(JSONObject g) {
+    void showGroup(JSONObject g) {
         if (locked) return;
         String group = g.optString("id");
         boolean owner = g.optString("owner_id").equals(me);
@@ -2200,7 +2228,7 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private void showChat(String friend, String friendName) {
+    void showChat(String friend, String friendName) {
         if (locked) return;
         peer = friend;
         peerName = friendName;
