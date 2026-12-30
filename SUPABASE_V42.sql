@@ -31,7 +31,7 @@ begin
   if coalesce(char_length(trim(p_name)), 0) not between 1 and 16 or p_color1 !~ '^#[0-9A-Fa-f]{6}$' or p_color2 !~ '^#[0-9A-Fa-f]{6}$' then raise exception 'Valeur invalide'; end if;
   if p_color2 is not null and not public.sychat_is_admin()
      and coalesce((select boosts from public.sychat_group_style where group_id::text = p_group), 0) < 3 then
-    raise exception 'Le dégradé demande 3 Boosts';
+    raise exception 'Le dégradé demande 3 Syras';
   end if;
   if p_old is null then
     insert into public.sychat_custom_roles (group_id, name, color1, color2, perms) values (p_group, trim(p_name), p_color1, p_color2, coalesce(p_perms, 0));

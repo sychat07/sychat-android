@@ -1,4 +1,4 @@
--- SyChat V22 : demandes de Boost. A lancer après V20.
+-- SyChat V22 : demandes de Syra. A lancer après V20.
 create table if not exists public.sychat_requests (
   id bigint generated always as identity primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
