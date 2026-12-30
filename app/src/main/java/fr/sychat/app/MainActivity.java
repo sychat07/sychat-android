@@ -256,10 +256,6 @@ public class MainActivity extends Activity {
         plus.setElevation(dp(5));
         ((android.graphics.drawable.GradientDrawable) plus.getBackground()).setShape(android.graphics.drawable.GradientDrawable.OVAL);
         bottom.addView(plus, new LinearLayout.LayoutParams(dp(58), dp(58)));
-        plus.setScaleX(0);
-        plus.setScaleY(0);
-        plus.animate().scaleX(1).scaleY(1).setStartDelay(150).setDuration(350)
-                .setInterpolator(new android.view.animation.OvershootInterpolator(2.5f)).start();
         plus.setOnClickListener(v -> showQuickActions());
 
         poll = () -> run(() -> new JSONArray(api("POST", "/rest/v1/rpc/message_requests", new JSONObject())), r -> {
@@ -337,7 +333,7 @@ public class MainActivity extends Activity {
                 card.addView(item, new LinearLayout.LayoutParams(-1, -2));
                 TextView face = avatar(name);
                 photo(face, pic);
-                item.addView(face);
+                item.addView(face, new LinearLayout.LayoutParams(dp(56), dp(56)));
                 LinearLayout texts = column();
                 texts.setPadding(dp(14), 0, 0, 0);
                 nameLine(texts, friend, name, 16, false);
@@ -345,8 +341,15 @@ public class MainActivity extends Activity {
                 last.setGravity(Gravity.START);
                 last.setSingleLine();
                 last.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                TextView hour = new TextView(this);
+                hour.setTextSize(12);
+                hour.setTextColor(0xFF8A95A3);
                 lastMessage(last, friend, text -> {
                     waiting[0]--;
+                    if (text.length() > 7) {
+                        hour.setText(text.substring(0, 5));
+                        last.setText(text.substring(7));
+                    }
                     if (!text.isEmpty()) {
                         java.time.Instant when = (java.time.Instant) last.getTag();
                         int place = 0;
@@ -365,16 +368,15 @@ public class MainActivity extends Activity {
                 TextView state = statusLine(texts, friend);
                 state.setGravity(Gravity.START);
                 dot(state, face);
+                state.setVisibility(View.GONE);
                 item.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-                IconView more = new IconView(this, "more", 0xFF9A9A9A);
-                item.addView(more, new LinearLayout.LayoutParams(dp(34), dp(44)));
-                more.setOnClickListener(v -> chatMenu(v, friend));
+                item.addView(hour, new LinearLayout.LayoutParams(-2, dp(48)));
                 item.setOnLongClickListener(v -> { chatMenu(v, friend); return true; });
                 item.setOnClickListener(v -> { friendPhoto = pic; showChat(friend, name); });
                 View line = new View(this);
                 line.setBackgroundColor(t(0xFF202020));
                 LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(-1, dp(1));
-                lineLp.leftMargin = dp(58);
+                lineLp.leftMargin = dp(74);
                 card.addView(line, lineLp);
             }
         });
@@ -525,7 +527,8 @@ public class MainActivity extends Activity {
         shape.setCornerRadius(dp(32));
         banner.setBackground(shape);
         banner.setClipToOutline(true);
-        p.addView(banner, new LinearLayout.LayoutParams(-1, dp(140)));
+        banner.setVisibility(View.INVISIBLE);
+        p.addView(banner, new LinearLayout.LayoutParams(-1, dp(56)));
         p.setTranslationY(getResources().getDisplayMetrics().heightPixels);
         p.animate().translationY(0).setDuration(380).setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
         TextView big = avatar(name);
@@ -601,7 +604,7 @@ public class MainActivity extends Activity {
         profileSettings.setOnClickListener(v -> showSettings());
         profileHead.addView(profileSettings, new LinearLayout.LayoutParams(dp(44), dp(44)));
         pen.setOnClickListener(z -> new V20.Menu(this).setTitle("Modifier")
-            .setItems(new String[] {"Statut", "Bio", "Photo", "Bannière", "Pseudo", "Copier l’ID"}, (dd, which) -> {
+            .setItems(new String[] {"Statut", "Bio", "Photo", "Pseudo", "Copier l’ID"}, (dd, which) -> {
                 if (which == 0) editStatus();
                 if (which == 1) {
             EditText input = new EditText(this);
@@ -614,8 +617,7 @@ public class MainActivity extends Activity {
                     x -> { toast("Bio enregistrée"); showProfile(name, code); })).show();
                 }
                 if (which == 2) pick(false);
-                if (which == 3) pick(true);
-                if (which == 4) {
+                if (which == 3) {
             EditText input = new EditText(this);
             input.setText(name);
             new Popup(this).setTitle("Pseudo").setView(input).setNegativeButton("Annuler", null)
@@ -625,7 +627,7 @@ public class MainActivity extends Activity {
                     run(() -> api("PATCH", "/rest/v1/profiles?id=eq." + me, new JSONObject().put("pseudo", n)), x -> showProfile(n, code));
                 }).show();
                 }
-                if (which == 5) {
+                if (which == 4) {
                     getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("ID Sychat", code));
                     toast("ID copié");
                 }
@@ -855,7 +857,8 @@ public class MainActivity extends Activity {
             banner.setClipToOutline(true);
             Bitmap picture = bitmap(user.optString("banner"));
             if (picture != null) banner.setImageBitmap(picture);
-            p.addView(banner, new LinearLayout.LayoutParams(-1, dp(120)));
+            banner.setVisibility(View.INVISIBLE);
+            p.addView(banner, new LinearLayout.LayoutParams(-1, dp(56)));
             TextView big = avatar(name.isEmpty() ? "?" : name);
             photo(big, user.optString("avatar"));
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(96), dp(96));
@@ -1180,12 +1183,15 @@ public class MainActivity extends Activity {
                         .setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
             }
             if (!on) item.setOnClickListener(v -> {
-                slide = index > selected ? 1 : -1;
+                slide = 0;
                 if (index == 0) showContacts(); else if (index == 1) showGroups();
                 else if (index == 2) showSettings(); else openMyProfile();
             });
         }
-        p.post(() -> {
+        // Ajoutée avant le premier dessin : rien ne saute à l'écran.
+        p.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                p.getViewTreeObserver().removeOnPreDrawListener(this);
             // Glisser le doigt change d'onglet : gauche = suivant, droite = précédent.
             Runnable[] pages = {this::showContacts, this::showGroups, this::showSettings, this::openMyProfile};
             swipeLeft = selected < 3 ? pages[selected + 1] : null;
@@ -1193,6 +1199,8 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.setMargins(dp(10), dp(6), dp(10), dp(4));
             p.addView(bar, lp);
+                return false;
+            }
         });
     }
 
@@ -1576,6 +1584,12 @@ public class MainActivity extends Activity {
         });
     }
 
+    private static int blend(int a, int b, float t) {
+        return Color.rgb((int) (Color.red(a) + (Color.red(b) - Color.red(a)) * t),
+                (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * t),
+                (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t));
+    }
+
     /** Icône blanche dans un carré de couleur. */
     private void tile(Button b) {
         android.graphics.drawable.Drawable icon = b.getCompoundDrawables()[0];
@@ -1584,8 +1598,15 @@ public class MainActivity extends Activity {
         Bitmap image = Bitmap.createBitmap(dp(32), dp(32), Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(image);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(colors[Math.abs(b.getText().toString().split(" ")[0].hashCode()) % colors.length]);
-        canvas.drawRoundRect(0, 0, dp(32), dp(32), dp(9), dp(9), paint);
+        int tone = colors[Math.abs(b.getText().toString().split(" ")[0].hashCode()) % colors.length];
+        paint.setColor(tone);
+        paint.setShader(new LinearGradient(0, 0, dp(32), dp(32), blend(tone, 0xFFFFFFFF, .35f), blend(tone, 0xFF000000, .2f), Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(0, 0, dp(32), dp(32), dp(10), dp(10), paint);
+        paint.setShader(null);
+        paint.setColor(0x33FFFFFF);
+        canvas.drawRoundRect(dp(2), dp(1), dp(30), dp(14), dp(8), dp(8), paint);
+        paint.setColor(0x40000000);
+        canvas.drawCircle(dp(16), dp(17), dp(11), paint);
         icon.setBounds(dp(5), dp(5), dp(27), dp(27));
         icon.setColorFilter(0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN);
         icon.draw(canvas);
@@ -1713,13 +1734,27 @@ public class MainActivity extends Activity {
         private final String kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int tint;
-        BadgeGlyph(Context context, String kind, int tint) { super(context); this.kind = kind; this.tint = tint; }
+        BadgeGlyph(Context context, String kind, int tint) {
+            super(context);
+            this.kind = kind;
+            this.tint = tint;
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+        }
 
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
             float side = Math.min(getWidth(), getHeight());
             c.translate((getWidth() - side) / 2f, (getHeight() - side) / 2f);
             c.scale(side / 100f, side / 100f);
+            paint.clearShadowLayer();
+            // Halo coloré autour du badge.
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFF000000);
+            paint.setShader(new android.graphics.RadialGradient(50, 50, 50, new int[] {(tint & 0x00FFFFFF) | 0x99000000, tint & 0x00FFFFFF},
+                    new float[] {.55f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(50, 50, 50, paint);
+            paint.setShader(null);
+            c.scale(.9f, .9f, 50, 50);
             int light = mix(tint, 0xFFFFFFFF, .35f), dark = mix(tint, 0xFF000000, .35f);
 
             Path base = new Path();
@@ -1755,9 +1790,32 @@ public class MainActivity extends Activity {
             }
 
             paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(15, 5, 85, 95, light, dark, Shader.TileMode.CLAMP));
+            paint.setShader(new LinearGradient(15, 5, 85, 95, new int[] {mix(tint, 0xFFFFFFFF, .65f), light, tint, dark},
+                    null, Shader.TileMode.CLAMP));
             c.drawPath(base, paint);
             paint.setShader(null);
+            c.save();
+            c.clipPath(base);
+            paint.setColor(0x3DFFFFFF); // reflet du haut
+            c.drawOval(-10, -40, 110, 42, paint);
+            if (getWidth() > 40 * getResources().getDisplayMetrics().density) {
+                // Brillance qui traverse les grands badges.
+                float x = (android.os.SystemClock.uptimeMillis() % 2400) / 2400f * 260 - 80;
+                paint.setColor(0x66FFFFFF);
+                Path shine = new Path();
+                polygon(shine, x, 0, x + 18, 0, x - 12, 100, x - 30, 100);
+                c.drawPath(shine, paint);
+                postInvalidateOnAnimation();
+            }
+            c.restore();
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeWidth(3.5f);
+            paint.setShader(new LinearGradient(0, 0, 100, 100, 0xEEFFFFFF, 0x33FFFFFF, Shader.TileMode.CLAMP));
+            c.drawPath(base, paint);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShadowLayer(4, 0, 2, 0x88000000); // relief du symbole
 
             paint.setColor(0xFFFFFFFF);
             paint.setStrokeCap(Paint.Cap.ROUND);
@@ -2537,14 +2595,6 @@ public class MainActivity extends Activity {
                     }).start();
         } else {
             setContentView(p);
-            if (slide == 0) {
-                p.setAlpha(0);
-                p.setTranslationY(dp(28));
-                p.setScaleX(.97f);
-                p.setScaleY(.97f);
-                p.animate().alpha(1).translationY(0).scaleX(1).scaleY(1).setDuration(240)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
-            }
         }
         slide = 0;
         return p;

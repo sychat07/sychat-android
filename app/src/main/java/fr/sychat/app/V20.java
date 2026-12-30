@@ -758,7 +758,7 @@ final class V20 {
         more.setGravity(Gravity.CENTER);
         more.setLayoutParams(new LinearLayout.LayoutParams(a.dp(40), a.dp(44)));
         more.setOnClickListener(menu::accept);
-        Bitmap banner = s.isNull("banner") ? null : decode(s.optString("banner"));
+        Bitmap banner = null; // plus de bannières
         if (banner != null) {
             ImageView image = new ImageView(a);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -819,18 +819,18 @@ final class V20 {
     }
 
     void groupMenu(String group, Runnable done) {
-        String[] items = {"Nom", "Description", "Photo", "Bannière (10 Syras)", "Tag du groupe"};
+        String[] items = {"Nom", "Description", "Photo", "Tag du groupe"};
         new Menu(a).setTitle("Personnaliser le groupe").setItems(items, (d, w) -> {
             if (w == 0) ask("Nom", "30 caractères max", v -> { if (!v.isEmpty()) change("sychat_set_style", json("p_group", group, "p_name", v), done); });
             if (w == 1) ask("Description", "200 caractères max", v -> change("sychat_set_style", json("p_group", group, "p_description", v), done));
-            if (w == 2 || w == 3) {
+            if (w == 2) {
                 styleGroup = group;
-                styleColumn = w == 2 ? "p_avatar" : "p_banner";
+                styleColumn = "p_avatar";
                 styleDone = done;
                 a.picking = true;
                 a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 4);
             }
-            if (w == 4) stylePicker("Tag du groupe", 6, (tag, c1, c2) -> change("sychat_set_group_tag",
+            if (w == 3) stylePicker("Tag du groupe", 6, (tag, c1, c2) -> change("sychat_set_group_tag",
                     json("p_group", group, "p_tag", tag, "p_color1", c1, "p_color2", c2), done));
         }).show();
     }
